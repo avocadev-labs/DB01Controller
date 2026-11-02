@@ -525,7 +525,7 @@ function roundKey(id, cx, cy, symbol, label, lit, color, t) {
     circle(cx, cy + press, 7 - press * 0.4);
     g.fill();
     if (symbol) drawSymbol(symbol, cx, cy + 15.5);
-    if (label) text(label, cx, cy + (symbol ? 25 : 16), 5.2, C.legend, "center");
+    if (label) text(label, cx, cy + (symbol ? 25 : 17), 6.5, C.legend, "center");
     hit(id, cx - 10, cy - 10, 20, 20);
 }
 
@@ -557,9 +557,9 @@ function drawSymbol(symbol, cx, cy) {
         g.close_path();
         g.fill();
     } else if (symbol === "shift") {
-        g.rectangle(cx - 9, cy - 4, 18, 8);
+        g.rectangle(cx - 11, cy - 4.5, 22, 9.5);
         g.stroke();
-        text("SHIFT", cx, cy + 2, 4.6, C.legend, "center");
+        text("SHIFT", cx, cy + 2.6, 6, C.legend, "center");
     }
 }
 
@@ -591,8 +591,8 @@ function dome(id, cx, cy, r, value01, label, sub, t) {
     g.move_to(cx + Math.cos(a0) * r * 0.35, cy + Math.sin(a0) * r * 0.35);
     g.line_to(cx + Math.cos(a0) * (r - 2), cy + Math.sin(a0) * (r - 2));
     g.stroke();
-    text(label, cx, cy + r + 13, 5.6, C.legend, "center");
-    if (sub) text(sub, cx, cy + r + 20, 4.6, C.dim, "center");
+    text(label, cx, cy + r + 14, 7, C.legend, "center");
+    if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center");
     hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
 }
 
@@ -721,26 +721,22 @@ function drawWordmark(word, x, y, h, color, wide, align) {
 
 function drawIdentity(t) {
     drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
-    text("BASSLINE  \xb7  ERICA SYNTHS", 12, 31, 5.4, C.dim, "left");
-    text("via Avocado MIDI Identity", 160, 22, 5, C.dim, "left");
+    text("BASSLINE  \xb7  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
     for (var k = 0; k < 4; k++) {
-        var y = 44 + k * 12;
+        var y = 46 + k * 13;
         led(15, y - 2, 2.4, state.dots[k], 0.9);
         var row = state.rows[k] || "\u2026";
-        text(row.length > 46 ? row.slice(0, 45) + "\u2026" : row, 22, y, 5.6, C.legend, "left");
+        text(row.length > 54 ? row.slice(0, 53) + "\u2026" : row, 22, y, 7, C.legend, "left");
     }
-    if (state.warn) text(state.warn.length > 52 ? state.warn.slice(0, 51) + "\u2026" : state.warn, 12, 98, 5.2,
+    if (state.warn) text(state.warn.length > 56 ? state.warn.slice(0, 55) + "\u2026" : state.warn, 12, 101, 6.5,
         C.amber, "left");
     // channel + ROUTE
-    text("CH", 12, 118, 5.6, C.dim, "left");
+    text("CH", 12, 119, 7, C.dim, "left");
     roundKey("chdown", 34, 116, "left", "", 0, C.amber, t);
     text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
     roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
     roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
-    text("sets MIDI To = DB-01 \u00b7 or put External Instrument after this device", 104, 119, 4.8, C.dim, "left");
-    text("CLICK ON/OFF \xb7 DRAG \u2195 NOTE \xb7 SHIFT-DRAG GATE \xb7 ALT-CLICK SELECT", 12, 148, 4.6, C.dim,
-        "left");
-    text("SHIFT KEY + STEP KEY = THE LEGEND UNDER IT", 12, 156, 4.6, C.dim, "left");
+    text("DRAG \u2195 NOTE \xb7 SHIFT-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
 }
 
 // The jack legends along the top edge. The arrows are the DB-01's own: \u25bc into it, \u25b2 out of it.
@@ -753,8 +749,7 @@ function drawLegends(t) {
     for (var i = 0; i < items.length; i++) {
         var x = 282 + i * 92;
         led(x, 9, 2.2, items[i][1], items[i][2]);
-        text(items[i][0], x + 6, 11, 5.4, C.legend, "left");
-        text(items[i][3], x + 6, 18, 4.4, C.dim, "left");
+        text(items[i][0], x + 6, 12, 6.5, C.legend, "left");
     }
     drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
 }
@@ -765,14 +760,13 @@ function drawTransportText(t) {
     var word = l.play === "pending" ? (transport.pending.cmd === "stop" ? "STOPPING" : "STARTING")
         : {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
     var colour = l.play === "pending" ? C.amber : s === "playing" ? C.red : s === "paused" ? [0.9, 0.35, 0.25, 1] : C.legend;
-    text(word, 276, 42, 10, colour, "left");
+    text(word, 276, 42, 11, colour, "left");
     text(l.source === "commanded" ? "SENT TO LIVE \xb7 WAITING" : l.source === "observed"
-        ? "LIVE TRANSPORT \xb7 OBSERVED" : "NO TRANSPORT YET", 276, 51, 4.9, C.dim, "left");
+        ? "LIVE TRANSPORT \xb7 OBSERVED" : "NO TRANSPORT YET", 276, 53, 6.5, C.dim, "left");
     var conf = confirmation(transport, t);
     var cc = conf.level === "confirmed" ? C.green : conf.level === "none" ? C.dim : C.amber;
-    text(conf.text, 276, 60, 4.9, cc, "left");
-    if (transport.warning) text(transport.warning, 276, 69, 4.9, C.amber, "left");
-    else text("DB-01 FOLLOWS ONLY WITH CLK = MID (SHIFT+CONFIG)", 276, 69, 4.4, C.dim, "left");
+    text(conf.text, 276, 63, 6.5, cc, "left");
+    if (transport.warning) text(transport.warning, 276, 73, 6.5, C.amber, "left");
 }
 
 function drawDisplay(t) {
@@ -786,7 +780,7 @@ function drawDisplay(t) {
         kind = d.kind;
     }
     sevenSegment(462, 30, 17, 30, str, C.red);
-    text(displayCaption(kind), 497, 77, 5, C.dim, "center");
+    text(displayCaption(kind), 497, 78, 6.5, C.dim, "center");
 }
 
 function drawEncoders(t) {
@@ -799,16 +793,12 @@ function drawEncoders(t) {
 
 function drawStepInfo() {
     var x = 672;
-    text(state.info || "STEP --", x, 38, 6.4, C.white, "left");
+    text(state.info || "STEP --", x, 40, 7.5, C.white, "left");
     var p = state.params;
-    text("DEVICE SLOT " + (p.slot + 1) + "/8   LEN " + state.meta.length + "   TRANSP " + (p.transpose > 0 ? "+" : "")
-        + p.transpose, x, 49, 5.2, C.legend, "left");
-    text("SEQ " + (p.seq ? "ON" : "OFF") + "   FOLLOW " + (p.follow ? "ON" : "OFF") + "   DB-01 PTN "
-        + patternDisplay(p.bank, p.ptn) + (p.autopc ? " AUTO" : ""), x, 59, 5.2, C.legend, "left");
-    var lit = p.seq ? (transport.playing ? "STEP LIGHTS = NOTES THIS DEVICE SENDS" : "SEQUENCER READY")
-        : "SEQUENCER OFF \xb7 TRACK MIDI ONLY";
-    text(lit, x, 69, 4.8, p.seq && transport.playing ? C.green : C.dim, "left");
-    text("NOT THE DB-01'S INTERNAL SEQUENCER", x, 77, 4.4, C.dim, "left");
+    text("SLOT " + (p.slot + 1) + " \xb7 LEN " + state.meta.length + " \xb7 TRANSP " + (p.transpose > 0 ? "+" : "")
+        + p.transpose + " \xb7 FOLLOW " + (p.follow ? "ON" : "OFF"), x, 52, 6.5, C.legend, "left");
+    text(!p.seq ? "SEQUENCER OFF" : transport.playing ? "SEQUENCER PLAYING" : "SEQUENCER READY", x, 63, 6.5,
+        p.seq && transport.playing ? C.green : C.dim, "left");
 }
 
 function keyCenter(k) {
@@ -831,13 +821,12 @@ function drawKeyRow(t) {
         var x = keyCenter(6) + p * 22;
         var on = p === state.meta.page ? 1 : p === playingPage && transport.playing ? blink : p < pages ? 0.15 : 0;
         led(x, 87, 2.6, C.red, on);
-        text(String(p + 1), x, 97, 5, p < pages ? C.legend : C.faint, "center");
+        text(String(p + 1), x, 98, 6.5, p < pages ? C.legend : C.faint, "center");
         hit("bar", x - 9, 80, 18, 20, p);
     }
-    text("BAR", keyCenter(6) + 33, 104, 4.6, C.dim, "center");
     roundKey("barleft", keyCenter(12), 90, "left", "", 0, C.red, t);
     roundKey("barright", keyCenter(13), 90, "right", "", 0, C.red, t);
-    text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 107, 5, C.legend, "center");
+    text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 108, 6.5, C.legend, "center");
     roundKey("octdown", keyCenter(14), 90, "", "-1 OCT", 0, C.red, t);
     roundKey("octup", keyCenter(15), 90, "", "+1 OCT", 0, C.red, t);
 }
@@ -880,7 +869,7 @@ function drawStepKeys(t) {
             roundRect(bx, by, BEZEL, BEZEL, 2);
             g.fill();
         }
-        text(String(abs + 1), bx + 2, by + 6.5, 4.6, [0.25, 0.25, 0.27, 1], "left");
+        text(String(abs + 1), bx + 2, by + 7, 5.5, [0.3, 0.3, 0.32, 1], "left");
         // gate bar along the bezel's bottom edge; TIE = full width plus a link to the next key
         setc(cell.on ? [0.85, 0.12, 0.08, 1] : [0.35, 0.35, 0.37, 1]);
         g.rectangle(bx + 3, by + BEZEL - 3.5, (BEZEL - 6) * Math.min(cell.gate, TIE_GATE) / TIE_GATE, 1.6);
@@ -892,28 +881,22 @@ function drawStepKeys(t) {
             g.line_to(bx + KEY_PITCH + 2, by + BEZEL - 2.6);
             g.stroke();
         }
-        text(noteName(cell.note), cx, by + BEZEL + 8, 5.8, cell.on && inLen ? C.white : C.dim, "center");
+        text(noteName(cell.note), cx, by + BEZEL + 9, 7, cell.on && inLen ? C.white : C.dim, "center");
         var legend = SHIFT_KEYS[k].label;
-        text(legend, cx, by + BEZEL + 16, 4.5, state.mode === "shift" ? C.amber : C.dim, "center");
+        text(legend, cx, by + BEZEL + 18, 6, state.mode === "shift" ? C.amber : C.dim, "center");
         hit("key", bx, by, BEZEL, BEZEL, k);
     }
 }
 
 function drawRight(t) {
     var p = state.params;
-    text("DB-01 PATTERN", 926, 20, 6.2, C.legend, "left");
-    text("BANK SELECT + PROGRAM CHANGE \xb7 FW 1.07+", 926, 27, 4.4, C.dim, "left");
+    text("DB-01 PATTERN", 926, 22, 7.5, C.legend, "left");
     sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
     roundKey("sendpc", 1004, 44, "", "SEND", 0, C.red, t);
     roundKey("autopc", 1034, 44, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
     roundKey("panic", 1064, 44, "", "PANIC", 0, C.red, t);
-    text("SHIFT + BANK / PATTERN KEYS PICK A-H \xb7 1-16", 926, 72, 4.4, C.dim, "left");
     dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1 \xb7 " + Math.round(p.mod), t);
     dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
-    text("NO MIDI CC EXISTS FOR CUTOFF,", 1044, 96, 4.4, C.dim, "left");
-    text("RESONANCE, DRIVE, ENV, LFO \u2014", 1044, 103, 4.4, C.dim, "left");
-    text("THOSE STAY ON THE DB-01", 1044, 110, 4.4, C.dim, "left");
-    text("(FW 1.10: CC 0, 1, 32, 33, 123 ONLY)", 1044, 117, 4.4, C.dim, "left");
 }
 
 function displayView() {
