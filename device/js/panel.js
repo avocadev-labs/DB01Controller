@@ -30,6 +30,9 @@ var MAX_TEMPO = 999;
 var KEY_X = 270;            // first step key
 var KEY_PITCH = 40;
 var KEY_Y = 104;
+var SYNC_X = 505;           // SYNC keys along the top edge, between CLK and the wordmark
+var SYNC_Y = 3;
+var SYNC_H = 12;
 var BANK_X = 926;           // bank A–H buttons under the DB-01 PATTERN display
 var BANK_Y = 64;
 var BANK_W = 20;
@@ -55,8 +58,8 @@ var C = {
 var state = {
     ready: false, tempo: 120, mode: "", cells: [], meta: {page: 0, length: 16, sel: -1, pos: -1, first: 0},
     params: {slot: 0, page: 0, follow: 1, seq: 1, transpose: 0, chan: 1, bank: 0, ptn: 0, autopc: 0, mod: 0,
-        bend: 0, note: 48, gate: 50, len: 16},
-    shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
+        bend: 0, note: 48, gate: 50, len: 16, tlink: 1},
+    realignAt: null, shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
     outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9}
 };
@@ -112,7 +115,7 @@ function onTempo(args) {
 
 // The display doubles as Live's tempo control; the DB-01 follows through Live's MIDI clock (CLK = MID).
 function setTempo(bpm) {
-    if (!song) return;
+    if (!song || !state.params.tlink) return;
     song.set("tempo", bpm);
     state.tempo = bpm;
 }
@@ -189,7 +192,11 @@ function shiftKeyboard(by) {
 }
 
 function frame() {
-    if (song) observeTransport(transport, transport.playing, Number(song.get("current_song_time")[0]));
+    if (song) {
+        var beat = Number(song.get("current_song_time")[0]);
+        observeTransport(transport, transport.playing, beat);
+        checkRealign(beat);
+    }
     expireTransport(transport, now());
     mgraphics.redraw();
 }
@@ -570,6 +577,7 @@ function drawLegends(t) {
         text(items[i][0], x + 6, 12, 6.5, C.legend, "left");
     }
     drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
+    drawSyncKeys(t);
 }
 
 function drawTransportText(t) {
@@ -727,18 +735,46 @@ function drawRight(t) {
 
 // Bank A–H as buttons under the pattern display; the current bank is lit.
 function drawBankButtons(t) {
-    var g = mgraphics;
     for (var b = 0; b < BANKS; b++) {
-        var x = BANK_X + b * BANK_PITCH, y = BANK_Y;
-        var on = b === state.params.bank;
-        var press = pressed("bankbtn" + b, t) ? 1 : 0;
-        if (on) glow(x + BANK_W / 2, y + BANK_H / 2, 12, C.redGlow, 0.5);
-        setc(on ? C.red : press ? C.grey : C.faint);
-        roundRect(x, y, BANK_W, BANK_H, 2);
-        g.fill();
-        text(BANK_NAMES[b], x + BANK_W / 2, y + BANK_H - 3, 7, on ? C.white : C.legend, "center");
-        hit("bankbtn", x, y, BANK_W, BANK_H, b);
+        rectKey("bankbtn", BANK_X + b * BANK_PITCH, BANK_Y, BANK_W, BANK_H, BANK_NAMES[b], b === state.params.bank,
+            C.red, t, b);
     }
+}
+
+/** A small square-cornered key with its label inside: lit = filled in `color` with a glow. */
+function rectKey(id, x, y, w, h, label, lit, color, t, arg) {
+    var press = pressed(arg === undefined ? id : id + arg, t) ? 1 : 0;
+    if (lit) glow(x + w / 2, y + h / 2, 12, color, 0.5);
+    setc(lit ? color : press ? C.grey : C.faint);
+    roundRect(x, y, w, h, 2);
+    mgraphics.fill();
+    text(label, x + w / 2, y + h - 3, 6, lit ? C.white : C.legend, "center", null, w - 4);
+    hit(id, x, y, w, h, arg);
+}
+
+// SYNC with Live: BPM = the tempo readout sets Live's tempo, RUN = the device's sequencer and transport keys follow
+// Live, RESYNC = resend the DB-01 pattern and restart the unit on the next bar (now, if Live is stopped).
+function drawSyncKeys(t) {
+    var p = state.params;
+    rectKey("tlink", SYNC_X, SYNC_Y, 54, SYNC_H, "SYNC BPM", p.tlink, C.green, t);
+    rectKey("seq", SYNC_X + 58, SYNC_Y, 54, SYNC_H, "SYNC RUN", p.seq, C.green, t);
+    rectKey("realign", SYNC_X + 116, SYNC_Y, 46, SYNC_H, state.realignAt !== null ? "NEXT BAR" : "RESYNC",
+        state.realignAt !== null, C.amber, t);
+}
+
+/** RESYNC: the unit restarts on Live's next bar line while playing, or is reset at once while stopped. */
+function startRealign() {
+    if (!song) return;
+    if (!transport.playing) { toNode("realign", 0); return; }
+    var beat = Number(song.get("current_song_time")[0]);
+    var barBeats = Number(song.get("signature_numerator")[0]) * 4 / Number(song.get("signature_denominator")[0]);
+    state.realignAt = (Math.floor(beat / barBeats) + 1) * barBeats;
+}
+
+function checkRealign(beat) {
+    if (state.realignAt === null) return;
+    if (!transport.playing) state.realignAt = null;
+    else if (beat >= state.realignAt) { toNode("realign", 1); state.realignAt = null; }
 }
 
 function displayView() {
@@ -860,6 +896,10 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
             TRANSPOSE_RANGE));
     } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "shift") {
         send("slot", clamp(state.params.slot + (h.id === "octup" ? 1 : -1), 0, SLOTS - 1));   // SHIFT + OCT = slot
+    } else if (h.id === "tlink") {
+        send("tlink", state.params.tlink ? 0 : 1);
+    } else if (h.id === "realign") {
+        startRealign();
     } else if (h.id === "bankbtn") {
         send("bank", h.arg);
     } else if (h.id === "seq" || h.id === "follow") {

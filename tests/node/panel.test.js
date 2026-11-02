@@ -356,3 +356,29 @@ test('DB-01 PATTERN: bank buttons A-H pick the bank, the current one lit; scroll
     d.ctx.onwheel(...at(seg), 0, 1, 0, 0, 0, 0, 0);
     assert.deepEqual(sent(d).pop(), ['ptn', 15], 'clamped at pattern 16');
 });
+
+test('SYNC keys: BPM link off makes the readout inert; RUN = sequencer; RESYNC now when stopped, next bar when playing', () => {
+    const d = panel();
+    const keyAt = (id) => { const h = d.ctx.hits.find((x) => x.id === id);
+        return [(h.x + 3) * d.ctx.geom.scale + d.ctx.geom.ox, (h.y + 3) * d.ctx.geom.scale + d.ctx.geom.oy]; };
+    click(d, keyAt('tlink'));
+    assert.deepEqual(sent(d).pop(), ['tlink', 0]);
+    d.msg('param', 'tlink', 0);
+    d.live.notify('tempo', 120);
+    d.ctx.onwheel(497, 45, 0, 1, 0, 0, 0, 0, 0);
+    assert.equal(d.live.tempo, 120, 'unlinked: the readout does not change Live');
+    click(d, keyAt('seq'));
+    assert.deepEqual(sent(d).pop(), ['seq', 0]);
+    d.paint();
+    click(d, keyAt('realign'));
+    assert.deepEqual(sent(d).pop(), ['node', 'realign', 0], 'stopped: reset at once');
+    Object.assign(d.live, { signature_numerator: 4, signature_denominator: 4, current_song_time: 5.5 });
+    d.live.notify('is_playing', 1);
+    d.out.length = 0;
+    click(d, keyAt('realign'));
+    assert.equal(d.ctx.state.realignAt, 8, 'waits for the next 4/4 bar line');
+    d.live.current_song_time = 7.9; d.frame();
+    assert.equal(sent(d).length, 0);
+    d.live.current_song_time = 8.01; d.frame();
+    assert.deepEqual(sent(d), [['node', 'realign', 1]]);
+});

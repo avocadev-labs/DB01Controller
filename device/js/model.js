@@ -43,7 +43,7 @@ var KEYBOARD_BASE = 48;                 // keyboard mode starts at C2 (Live's na
 var KEYBOARD_LAYOUT = {a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14,
     p: 15, ";": 16, "'": 17};      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
 // Every node selector the panel sends (the patcher test checks each has a controller handler).
-var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "kbon", "kboff", "kbclear", "left", "right", "octdown", "octup", "clear", "copy",
+var NODE_ACTIONS = ["realign", "toggle", "select", "dragnote", "draggate", "hold", "unhold", "kbon", "kboff", "kbclear", "left", "right", "octdown", "octup", "clear", "copy",
     "paste", "panic", "sendpc", "route"];
 
 function clamp(v, lo, hi) {

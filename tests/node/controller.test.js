@@ -162,3 +162,13 @@ test('keyboard notes: on until released, never doubled; kbclear ends them all', 
     r.c.handle('kboff', 48); r.c.handle('kboff', 48); r.c.handle('kbclear'); r.runTimers();
     assert.deepEqual(r.sent().pop(), [0x90, 48, 0, 0x90, 52, 0]);
 });
+
+test('realign: DB-01 pattern change, then Stop+Start while running or Stop alone while stopped', () => {
+    const r = rig();
+    r.c.handle('ready'); r.runTimers();
+    r.c.handle('bank', 1); r.c.handle('ptn', 3);
+    r.c.handle('realign', 1); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0xB0, 0, 0, 0xB0, 32, 1, 0xC0, 3, 0xFC, 0xFA]);
+    r.c.handle('realign', 0); r.runTimers();
+    assert.deepEqual(r.sent().pop().slice(-1), [0xFC]);
+});

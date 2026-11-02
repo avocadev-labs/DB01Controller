@@ -19,6 +19,10 @@ keys, and glossy MOD/BEND knobs.
 - **Tempo:** the red display shows Live's BPM and is also its tempo control. Drag it up/down or scroll on it
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
+- **SYNC keys** (top edge): **SYNC BPM** links the tempo readout to Live's tempo (off = the readout only shows it).
+  **SYNC RUN** lets this device's sequencer play with Live's transport. **RESYNC** resends the DB-01 pattern and
+  restarts the unit from step 1 on Live's next bar line (at once, as a Stop, while Live is stopped). The unit's own
+  start/stop still comes from Live's MIDI Sync on its port and CLK = MID, which a device cannot switch.
 - **Sequencer:** 64 steps (4 bars × 16 keys) with per-step note, gate and on/off, plus TIE at 100 % gate.
   - Half-lit keys are active steps; a fully lit key is the playhead. The selected step is named in the step info.
   - Click an empty key to add a step (it turns on at the press). Click a lit key to select it, click the

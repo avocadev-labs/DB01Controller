@@ -22,7 +22,7 @@ const LED_OFF = [0.22, 0.22, 0.23, 1];
 function createController(io) {
     const S = {
         slots: Array.from({ length: C.SLOTS }, P.empty), slot: 0, page: 0, follow: true, seq: true, transpose: 0,
-        channel: 1, bank: 0, ptn: 0, autopc: false, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
+        channel: 1, bank: 0, ptn: 0, autopc: false, tlink: true, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
         armed: false, helper: null, live: null, monitor: { last: '', clockBpm: null },
         pending: [], flushTimer: null, leds: {}, held: null, keyboard: new Set(),
     };
@@ -149,6 +149,7 @@ function createController(io) {
         bank(v) { S.bank = Math.max(0, Math.min(C.BANKS - 1, v | 0)); if (S.autopc) sendPattern(); },
         ptn(v) { S.ptn = Math.max(0, Math.min(C.PATTERNS_PER_BANK - 1, v | 0)); if (S.autopc) sendPattern(); },
         autopc(v) { S.autopc = !!v; },
+        tlink(v) { S.tlink = !!v; },
         mod(v) { S.mod = v; send(midi.modWheel(S.channel, v)); },
         bend(v) { S.bend = v; send(midi.pitchBend(S.channel, v)); },
         // selected-step editors and pattern tools
@@ -176,6 +177,8 @@ function createController(io) {
         // DB-01 messages and transport (explicit presses: allowed once armed)
         sendpc() { sendPattern(); },
         panic() { send(midi.panic(S.channel)); },
+        // RESYNC: the panel times it to Live's bar line; Stop then Start makes the unit restart from step 1
+        realign(running) { sendPattern(); send(running ? midi.restart() : midi.stop()); },
         route() { route(); },
         play() { emit('live', 'play'); },
         stop() { emit('live', 'stop'); },

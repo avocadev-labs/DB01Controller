@@ -247,13 +247,14 @@ bank = tab(list("ABCDEFGH"), 300, "Bank", "DB-01 Bank")
 ptn = tab([str(i) for i in range(1, 17)], 440, "Ptn", "DB-01 Pattern")
 send_pc = button("SEND", 700, "SendPC", "Send Pattern Change")
 autopc = toggle("AUTO", 200, "AutoPC", "Auto Pattern Change", 0, invisible=1)
+tlink = toggle("BPM", 320, "TempoLink", "Tempo Link", 1, invisible=1)
 panic = button("PANIC", 760, "Panic", "All Notes Off")
 mod = dial(20, "Mod", "Mod Wheel", 0, 127, 0)
 bend = dial(80, "Bend", "Pitch Bend", -8192, 8191, 0)
 
 # ================================================================== wiring: parameters -> node (+ echo to the panel)
 CACHED = [(slot, "slot"), (page, "page"), (follow, "follow"), (seq, "seq"), (transpose, "transpose"), (chan, "chan"),
-          (bank, "bank"), (ptn, "ptn"), (autopc, "autopc"), (mod, "mod"), (bend, "bend")]
+          (bank, "bank"), (ptn, "ptn"), (autopc, "autopc"), (tlink, "tlink"), (mod, "mod"), (bend, "bend")]
 EDITORS = [(note, "note"), (gate, "gate"), (length, "len")]
 resync = newobj("t " + " ".join(["b"] * (len(CACHED) + 1)), 1000, 120, 1, len(CACHED) + 1, ["bang"] * (len(CACHED) + 1), w=260)
 line(router, resync, OUT["resync"])
