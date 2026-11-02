@@ -304,6 +304,7 @@ var FLASH_MS = 160;
 var DISPLAY_MS = 1500;
 var DRAG_START_PX = 3;
 var PX_PER_SEMITONE = 4;
+var FONT_BUMP = 1;          // every label one point above its design size, for legibility at Live's device height
 var ENCODER_DRAG_PX = 3;    // vertical pixels per encoder unit
 var MIN_TEMPO = 20;         // Live's tempo range
 var MAX_TEMPO = 999;
@@ -501,7 +502,7 @@ function circle(cx, cy, r) {
 function text(str, x, y, size, color, align, font) {
     var g = mgraphics;
     g.select_font_face(font || "Arial Bold");
-    g.set_font_size(size);
+    g.set_font_size(size + FONT_BUMP);
     var w = g.text_measure(str)[0];
     setc(color);
     g.move_to(align === "center" ? x - w / 2 : align === "right" ? x - w : x, y);
@@ -757,7 +758,7 @@ function drawIdentity(t) {
     text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
     roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
     roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
-    text("DRAG \u2195 NOTE \xb7 SHIFT-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
+    text("DRAG \u2195 NOTE \xb7 CMD-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
 }
 
 // The jack legends along the top edge. The arrows are the DB-01's own: \u25bc into it, \u25b2 out of it.
