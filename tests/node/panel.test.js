@@ -382,3 +382,62 @@ test('SYNC keys: BPM link off makes the readout inert; RUN = sequencer; RESYNC n
     d.live.current_song_time = 8.01; d.frame();
     assert.deepEqual(sent(d), [['node', 'realign', 1]]);
 });
+
+// ------------------------------------------------------------------ connection status
+const NOW = 100000;
+const fresh = (over) => Object.assign({ identity: true, assigned: true, online: true, at: NOW - 1000 }, over);
+const facts = (over) => Object.assign({ ports: null, helper: null, heardAt: -1e9 }, over);
+
+test('port facts: any DOREMiDi, Identity\'s DB-01 port, a sibling synth\'s port (names trimmed, any case)', () => {
+    assert.deepEqual(m.portFacts(['IAC Bus 1', 'DOREMiDi UMH-30 Port 1', ' d-thing ']), { doremidi: true, db01Port: false, peer: 'D-THING' });
+    assert.deepEqual(m.portFacts(['DB-01', 'SYNTRX II']), { doremidi: false, db01Port: true, peer: 'SYNTRX II' });
+    assert.deepEqual(m.portFacts([]), { doremidi: false, db01Port: false, peer: '' });
+});
+
+test('link status: unknown = connected; no DOREMiDi; Identity says offline; cable named after another synth', () => {
+    const down = (reason) => ({ connected: false, reason });
+    assert.deepEqual(m.linkStatus(facts(), NOW), { connected: true, reason: '' });
+    assert.deepEqual(m.linkStatus(facts({ ports: ['IAC Bus 1'] }), NOW), down('NO DOREMiDi'));
+    assert.deepEqual(m.linkStatus(facts({ ports: ['DOREMiDi', 'DB-01'] }), NOW).connected, true);
+    assert.deepEqual(m.linkStatus(facts({ ports: ['DOREMiDi', 'D-THING'] }), NOW), down('CABLE ON D-THING'));
+    // Identity's ports outlive the cable: with a DB-01 port the peer's port proves nothing
+    assert.equal(m.linkStatus(facts({ ports: ['DOREMiDi', 'D-THING', 'DB-01'] }), NOW).connected, true);
+    const both = ['DOREMiDi UMH-30 Port 1', 'D-THING', 'DB-01'];
+    assert.deepEqual(m.linkStatus(facts({ ports: both, helper: fresh({ online: false }) }), NOW), down('NO DOREMiDi'));
+    assert.equal(m.linkStatus(facts({ ports: both, helper: fresh() }), NOW).connected, true);
+});
+
+test('link status: helper facts expire, External Instrument ignores Identity, MIDI from the DB-01 wins', () => {
+    const offline = fresh({ online: false });
+    assert.equal(m.linkStatus(facts({ helper: offline }), NOW).connected, false);
+    assert.equal(m.linkStatus(facts({ helper: Object.assign({}, offline, { at: NOW - 6000 }) }), NOW).connected, true);
+    assert.equal(m.linkStatus(facts({ helper: fresh({ online: false, identity: false }) }), NOW).connected, true);
+    assert.equal(m.linkStatus(facts({ ports: [], helper: offline, heardAt: NOW - 2000 }), NOW).connected, true);
+    assert.equal(m.linkStatus(facts({ ports: [], heardAt: NOW - 6000 }), NOW).connected, false);
+});
+
+test('panel: midiinfo scan greys the face with a label, controls still answer, DB-01 MIDI clears it', () => {
+    const d = panel();
+    const scan = (...names) => {
+        d.msg('outport', 'clear');
+        names.forEach((n) => d.msg('outport', 'append', ...n.split(' ')));
+        d.msg('portsdone');
+    };
+    assert.doesNotMatch(d.paint().svg(), /NOT CONNECTED/);
+    scan('IAC Bus 1', 'Midihub MH-04DM4S6 Port A');
+    assert.deepEqual([...d.ctx.state.link.ports], ['IAC Bus 1', 'Midihub MH-04DM4S6 Port A']);
+    assert.match(d.paint().svg(), /NOT CONNECTED .* NO DOREMiDi/);
+    click(d, key(1));
+    release(d, key(1));
+    assert.ok(sent(d).some((o) => o[0] === 'node' && o[1] === 'toggle'), 'step keys still work while greyed');
+    d.msg('ret', 'clock', -1);
+    assert.match(d.paint().svg(), /NOT CONNECTED/, 'clock stopped is not proof');
+    d.msg('ret', 'midi', 0x90, 36, 127);
+    assert.doesNotMatch(d.paint().svg(), /NOT CONNECTED/);
+    d.ctx.state.link.heardAt = -1e9;
+    scan('DOREMiDi', 'D-THING');
+    assert.match(d.paint().svg(), /CABLE ON D-THING/);
+    d.msg('link', 1, 1, 1);
+    scan('DOREMiDi', 'D-THING', 'DB-01');
+    assert.doesNotMatch(d.paint().svg(), /NOT CONNECTED/);
+});

@@ -227,6 +227,52 @@ function confirmation(t, now) {
     return {level: "confirmed", text: "DB-01 OUT: " + (r.state ? r.state.toUpperCase() : "IDLE") + " (LAST HEARD)"};
 }
 
+// ------------------------------------------------------------------ is the DB-01 reachable?
+// The DB-01 is DIN-only behind one DOREMiDi cable that moves between synths, so the Mac can only see the cable
+// (Max's MIDI device list), Avocado MIDI Identity's naming of it (db01-monitor via node) and, best of all, MIDI the
+// DB-01 itself sends back.
+
+var LINK_STALE_MS = 5000;           // db01-monitor reports every second; older facts mean it (or node) is gone
+var HEARD_MS = 5000;                // MIDI from the DB-01's OUT this recent proves it is there
+var DB01_PORT = "DB-01";            // Identity's virtual port for the DB-01
+var CABLE_PEERS = ["SYNTRX II", "D-THING"];   // the other synths Identity names the shared cable after
+
+/**
+ * Reduces Max's MIDI output device names (midiinfo) to what matters for the DB-01.
+ * @param names  output device names
+ * @return {doremidi: bool, db01Port: bool, peer: string} peer = a sibling synth's Identity port, "" if none
+ */
+function portFacts(names) {
+    var upper = names.map(function (n) { return String(n).trim().toUpperCase(); });
+    var peers = CABLE_PEERS.filter(function (p) { return upper.indexOf(p) >= 0; });
+    return {
+        doremidi: upper.some(function (n) { return n.indexOf("DOREMIDI") >= 0; }),
+        db01Port: upper.indexOf(DB01_PORT) >= 0,
+        peer: peers.length ? peers[0] : ""
+    };
+}
+
+/**
+ * Whether the DB-01 looks reachable, strongest signal first. Unknown counts as connected: the panel only greys out
+ * on evidence.
+ * @param f    {ports: string[]|null (midiinfo), helper: {identity, assigned, online, at}|null (node 'link'),
+ *              heardAt: ms of the last MIDI from the DB-01's OUT}
+ * @param now  ms
+ * @return {connected: bool, reason: string} reason = short cause when not connected
+ */
+function linkStatus(f, now) {
+    var up = {connected: true, reason: ""};
+    if (now - f.heardAt < HEARD_MS) return up;
+    var ports = f.ports ? portFacts(f.ports) : null;
+    var helper = f.helper && now - f.helper.at < LINK_STALE_MS ? f.helper : null;
+    if (ports && !ports.doremidi) return {connected: false, reason: "NO DOREMiDi"};
+    if (helper && helper.identity && helper.assigned) return helper.online ? up : {connected: false, reason: "NO DOREMiDi"};
+    // Identity names the cable after one synth at a time; its ports outlive an unplugged cable, so this only counts
+    // when no DB-01 port exists at all.
+    if (ports && !ports.db01Port && ports.peer) return {connected: false, reason: "CABLE ON " + ports.peer};
+    return up;
+}
+
 // ------------------------------------------------------------------ SHIFT layer
 
 /** The octave TRANSP's one-octave keyboard starts at, so the current transposition stays on the keys. */
@@ -301,7 +347,7 @@ if (typeof module !== "undefined") {
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
         modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
-        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus
     };
 }
 
@@ -351,6 +397,11 @@ var KEY_ENTER = 13;
 var KEY_ESC = 27;
 var BEAT_KEYS = 4;          // every 4th trigger is a white beat key
 var BEZEL = 32;
+var LINK_DIM = 0.45;        // grey wash alpha while the DB-01 isn't reachable
+var LINK_X = 776;           // NOT CONNECTED label, on the BASSLINE wordmark clear of the SYNC keys
+var LINK_Y = 6;
+var LINK_W = 186;
+var LINK_H = 16;
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
@@ -368,7 +419,8 @@ var state = {
         bend: 0, note: 48, gate: 50, len: 16, tlink: 1},
     realignAt: null, shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
-    outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9}
+    outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9},
+    link: {ports: null, scanning: [], helper: null, heardAt: -1e9}   // linkStatus() input
 };
 for (var c0 = 0; c0 < STEP_KEYS; c0++) state.cells.push({on: 0, note: 48, gate: 50});
 var transport = createTransport();
@@ -545,6 +597,26 @@ function anything() {
 function ret(kind, value) {
     observeReturn(transport, kind, value, now());
     state.inAt = now();
+    if (!(kind === "clock" && value <= 0)) state.link.heardAt = now();
+}
+
+/** midiinfo's output device list, one "clear" / "append <name>" message at a time. */
+function outport(cmd) {
+    if (cmd === "clear") state.link.scanning = [];
+    else if (cmd === "append") state.link.scanning.push(arrayfromargs(arguments).slice(1).join(" "));
+}
+
+/** The device scan is complete: midiinfo runs synchronously, so every name has arrived. */
+function portsdone() {
+    state.link.ports = state.link.scanning;
+}
+
+/**
+ * db01-monitor's Identity facts via node (absent when node or the helper isn't running).
+ * @param identity  1 when the track sends through Identity's "DB-01" port (no External Instrument)
+ */
+function link(identity, assigned, online) {
+    state.link.helper = {identity: identity === 1, assigned: assigned === 1, online: online === 1, at: now()};
 }
 
 var PARAM_DISPLAY = {
@@ -1111,7 +1183,22 @@ function paint() {
     drawKeyRow(t);
     drawStepKeys(t);
     drawRight(t);
+    drawLink(linkStatus(state.link, t));
     g.restore();
+}
+
+/** Not connected: grey wash over the whole face (controls stay live) and a small cause label on the wordmark. */
+function drawLink(status) {
+    if (status.connected) return;
+    var g = mgraphics;
+    setc(C.grey, LINK_DIM);
+    g.rectangle(0, 0, VW, VH);
+    g.fill();
+    var label = "NOT CONNECTED  \xb7  " + status.reason;
+    setc(C.black, 0.85);
+    roundRect(LINK_X - LINK_W / 2, LINK_Y, LINK_W, LINK_H, LINK_H / 2);
+    g.fill();
+    text(label, LINK_X, LINK_Y + LINK_H / 2 + 2.5, 7, C.amber, "center", undefined, LINK_W - 10);
 }
 
 // ================================================================== input

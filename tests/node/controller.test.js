@@ -116,6 +116,14 @@ test('helper lines feed the status rows and the IN LED', () => {
     assert.match(r.take('row1').slice(-1)[0][1], /helper not running/);
 });
 
+test('helper status lines send the Identity facts to the panel as link', () => {
+    const r = rig();
+    r.c.helperLine({ type: 'status', portPresent: true, assigned: true, interface: 'DOREMiDi', interfaceOnline: false, returnPath: false });
+    r.c.handle('live', 0, 0, 'Master', 'All Ins', 0, 0, '', 'External Instrument');
+    r.c.helperLine({ type: 'status', portPresent: true, assigned: false, interface: null, interfaceOnline: false, returnPath: false });
+    assert.deepEqual(r.take('link'), [['link', 1, 1, 0], ['link', 0, 0, 0]]);
+});
+
 test('return-path events reach the panel as ret (clock stop = -1)', () => {
     const r = rig();
     r.c.helperLine({ type: 'transport', state: 'start' });

@@ -207,11 +207,17 @@ function createController(io) {
      * as the DB-01's own report beside Live's transport (clock bpm -1 = pulses stopped).
      */
     function helperLine(line) {
-        if (line.type === 'status') S.helper = line;
+        if (line.type === 'status') { S.helper = line; emitLink(); }
         else if (line.type === 'midi') { S.monitor.last = notes.describe(line.bytes); flash('ledin'); emit('ret', 'midi', ...line.bytes); }
         else if (line.type === 'clock') { S.monitor.clockBpm = line.bpm; emit('ret', 'clock', line.bpm === null ? -1 : line.bpm); }
         else if (line.type === 'transport') { S.monitor.last = `DB-01 OUT ${line.state}`; emit('ret', 'transport', line.state); }
         drawStatus();
+    }
+
+    /** Identity facts for the panel's connection check; an External Instrument on the track bypasses Identity's port. */
+    function emitLink() {
+        const viaIdentity = !(S.live && S.live.ext);
+        emit('link', viaIdentity ? 1 : 0, S.helper.assigned ? 1 : 0, S.helper.interfaceOnline ? 1 : 0);
     }
 
     function helperGone() { S.helper = null; drawStatus(); }

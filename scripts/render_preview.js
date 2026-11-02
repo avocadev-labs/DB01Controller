@@ -76,3 +76,14 @@ shot("shift-legends", dev => {
     dev.live.current_song_time = 5;
     dev.frame();
 });
+const scanPorts = (dev, ...names) => {
+    dev.msg("outport", "clear");
+    names.forEach(n => dev.msg("outport", "append", ...n.split(" ")));
+    dev.msg("portsdone");
+};
+shot("connected", dev => {
+    scanPorts(dev, "DOREMiDi", "DB-01");
+    dev.msg("link", 1, 1, 1);
+});
+shot("no-doremidi", dev => scanPorts(dev, "IAC Bus 1", "Midihub MH-04DM4S6 Port A"));
+shot("cable-on-dthing", dev => scanPorts(dev, "DOREMiDi", "D-THING"));

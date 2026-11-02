@@ -38,3 +38,9 @@
   so the panel does too. The tools stay available as Live parameters.
 - **Model / panel split, concatenated at build.** `device/js/model.js` is pure and node-tested. `build_device.py`
   prepends it to `panel.js` and escapes the result to ASCII, because Max's classic JS has no module loader.
+- **Not-connected wash.** The panel greys over (controls stay live) with "NOT CONNECTED · <cause>" only on evidence
+  (`linkStatus` in model.js): MIDI from the DB-01's OUT in the last 5 s always means connected; Max's own MIDI
+  device list ([midiinfo], polled every 2 s, no node) without any DOREMiDi = "NO DOREMiDi"; db01-monitor's Identity
+  facts (node `link`, ignored when older than 5 s or when an External Instrument bypasses Identity) with the DB-01's
+  interface offline = "NO DOREMiDi"; no "DB-01" port but a SYNTRX II / D-THING one = "CABLE ON …" (Identity's ports
+  outlive the cable, so a peer port next to a DB-01 port proves nothing). Anything else, or nothing known, = connected.

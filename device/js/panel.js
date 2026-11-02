@@ -44,6 +44,11 @@ var KEY_ENTER = 13;
 var KEY_ESC = 27;
 var BEAT_KEYS = 4;          // every 4th trigger is a white beat key
 var BEZEL = 32;
+var LINK_DIM = 0.45;        // grey wash alpha while the DB-01 isn't reachable
+var LINK_X = 776;           // NOT CONNECTED label, on the BASSLINE wordmark clear of the SYNC keys
+var LINK_Y = 6;
+var LINK_W = 186;
+var LINK_H = 16;
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
@@ -61,7 +66,8 @@ var state = {
         bend: 0, note: 48, gate: 50, len: 16, tlink: 1},
     realignAt: null, shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
-    outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9}
+    outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9},
+    link: {ports: null, scanning: [], helper: null, heardAt: -1e9}   // linkStatus() input
 };
 for (var c0 = 0; c0 < STEP_KEYS; c0++) state.cells.push({on: 0, note: 48, gate: 50});
 var transport = createTransport();
@@ -238,6 +244,26 @@ function anything() {
 function ret(kind, value) {
     observeReturn(transport, kind, value, now());
     state.inAt = now();
+    if (!(kind === "clock" && value <= 0)) state.link.heardAt = now();
+}
+
+/** midiinfo's output device list, one "clear" / "append <name>" message at a time. */
+function outport(cmd) {
+    if (cmd === "clear") state.link.scanning = [];
+    else if (cmd === "append") state.link.scanning.push(arrayfromargs(arguments).slice(1).join(" "));
+}
+
+/** The device scan is complete: midiinfo runs synchronously, so every name has arrived. */
+function portsdone() {
+    state.link.ports = state.link.scanning;
+}
+
+/**
+ * db01-monitor's Identity facts via node (absent when node or the helper isn't running).
+ * @param identity  1 when the track sends through Identity's "DB-01" port (no External Instrument)
+ */
+function link(identity, assigned, online) {
+    state.link.helper = {identity: identity === 1, assigned: assigned === 1, online: online === 1, at: now()};
 }
 
 var PARAM_DISPLAY = {
@@ -804,7 +830,22 @@ function paint() {
     drawKeyRow(t);
     drawStepKeys(t);
     drawRight(t);
+    drawLink(linkStatus(state.link, t));
     g.restore();
+}
+
+/** Not connected: grey wash over the whole face (controls stay live) and a small cause label on the wordmark. */
+function drawLink(status) {
+    if (status.connected) return;
+    var g = mgraphics;
+    setc(C.grey, LINK_DIM);
+    g.rectangle(0, 0, VW, VH);
+    g.fill();
+    var label = "NOT CONNECTED  ·  " + status.reason;
+    setc(C.black, 0.85);
+    roundRect(LINK_X - LINK_W / 2, LINK_Y, LINK_W, LINK_H, LINK_H / 2);
+    g.fill();
+    text(label, LINK_X, LINK_Y + LINK_H / 2 + 2.5, 7, C.amber, "center", undefined, LINK_W - 10);
 }
 
 // ================================================================== input

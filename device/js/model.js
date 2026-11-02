@@ -226,6 +226,52 @@ function confirmation(t, now) {
     return {level: "confirmed", text: "DB-01 OUT: " + (r.state ? r.state.toUpperCase() : "IDLE") + " (LAST HEARD)"};
 }
 
+// ------------------------------------------------------------------ is the DB-01 reachable?
+// The DB-01 is DIN-only behind one DOREMiDi cable that moves between synths, so the Mac can only see the cable
+// (Max's MIDI device list), Avocado MIDI Identity's naming of it (db01-monitor via node) and, best of all, MIDI the
+// DB-01 itself sends back.
+
+var LINK_STALE_MS = 5000;           // db01-monitor reports every second; older facts mean it (or node) is gone
+var HEARD_MS = 5000;                // MIDI from the DB-01's OUT this recent proves it is there
+var DB01_PORT = "DB-01";            // Identity's virtual port for the DB-01
+var CABLE_PEERS = ["SYNTRX II", "D-THING"];   // the other synths Identity names the shared cable after
+
+/**
+ * Reduces Max's MIDI output device names (midiinfo) to what matters for the DB-01.
+ * @param names  output device names
+ * @return {doremidi: bool, db01Port: bool, peer: string} peer = a sibling synth's Identity port, "" if none
+ */
+function portFacts(names) {
+    var upper = names.map(function (n) { return String(n).trim().toUpperCase(); });
+    var peers = CABLE_PEERS.filter(function (p) { return upper.indexOf(p) >= 0; });
+    return {
+        doremidi: upper.some(function (n) { return n.indexOf("DOREMIDI") >= 0; }),
+        db01Port: upper.indexOf(DB01_PORT) >= 0,
+        peer: peers.length ? peers[0] : ""
+    };
+}
+
+/**
+ * Whether the DB-01 looks reachable, strongest signal first. Unknown counts as connected: the panel only greys out
+ * on evidence.
+ * @param f    {ports: string[]|null (midiinfo), helper: {identity, assigned, online, at}|null (node 'link'),
+ *              heardAt: ms of the last MIDI from the DB-01's OUT}
+ * @param now  ms
+ * @return {connected: bool, reason: string} reason = short cause when not connected
+ */
+function linkStatus(f, now) {
+    var up = {connected: true, reason: ""};
+    if (now - f.heardAt < HEARD_MS) return up;
+    var ports = f.ports ? portFacts(f.ports) : null;
+    var helper = f.helper && now - f.helper.at < LINK_STALE_MS ? f.helper : null;
+    if (ports && !ports.doremidi) return {connected: false, reason: "NO DOREMiDi"};
+    if (helper && helper.identity && helper.assigned) return helper.online ? up : {connected: false, reason: "NO DOREMiDi"};
+    // Identity names the cable after one synth at a time; its ports outlive an unplugged cable, so this only counts
+    // when no DB-01 port exists at all.
+    if (ports && !ports.db01Port && ports.peer) return {connected: false, reason: "CABLE ON " + ports.peer};
+    return up;
+}
+
 // ------------------------------------------------------------------ SHIFT layer
 
 /** The octave TRANSP's one-octave keyboard starts at, so the current transposition stays on the keys. */
@@ -300,6 +346,6 @@ if (typeof module !== "undefined") {
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
         modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
-        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus
     };
 }

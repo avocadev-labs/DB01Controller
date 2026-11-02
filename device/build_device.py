@@ -8,6 +8,8 @@ Signal paths (docs/DECISIONS.md):
   PC/CC/bend node (armed only) -> one list per burst -> delay 0 (scheduler thread, so bytes never interleave) -> midiout
   track MIDI clips/keyboards on the track pass straight through midiin -> midiout
   status     db01-monitor (read-only CoreMIDI) -> node; Live routing -> db01live.js -> node
+  link       midiinfo (every 2 s, pure Max) + node 'link' (Identity facts) + 'ret' -> panel greys out when the
+             DB-01 isn't reachable (js/model.js linkStatus)
   panel      one jsui draws the whole device. node's UI messages (grid, rows, LEDs, editors, 'ret' = what the DB-01
              sent back) go to it; it sends "<param> <value>" to the hidden Live parameters (which echo back to it as
              "param <name> <value>" and reach node through zl.reg as before) and "node <selector> …" straight to node.
@@ -108,7 +110,7 @@ def dial(x, name, long, lo, hi, initial):
 node = newobj("node.script db01_node.js @autostart 1 @watch 0", 20, 20, 1, 2, w=300)
 NODE_OUT = ["coll", "grid", "set_note", "set_gate", "set_len", "set_page", "row1", "row2", "row3", "row4",
             "dot1", "dot2", "dot3", "dot4", "warn", "info", "ledout", "ledin", "live", "midi", "state",
-            "modulo", "run", "channel", "resync", "ret"]
+            "modulo", "run", "channel", "resync", "ret", "link"]
 router = newobj("route " + " ".join(NODE_OUT), 20, 60, 1, len(NODE_OUT) + 1, w=1300)
 line(node, router)
 OUT = {name: i for i, name in enumerate(NODE_OUT)}
@@ -227,6 +229,20 @@ released_key = newobj("prepend keyup", 480, 670, 1, 1, w=100)
 line(released, released_key)
 line(released_key, panel)
 
+# Connection check without node: Max's own MIDI output device list every 2 s ("outport clear|append <name>"), then
+# "portsdone" (trigger fires right to left, and midiinfo answers synchronously). The panel greys out on evidence.
+scan_poll = newobj("metro 2000 @active 1", 600, 670, 2, 1, ["bang"], w=140)
+scan = newobj("t b b", 600, 700, 1, 2, ["bang", "bang"])
+line(scan_poll, scan)
+midiinfo = newobj("midiinfo", 660, 730, 2, 1, [""], w=60)
+line(scan, midiinfo, 1)
+outport = newobj("prepend outport", 660, 760, 1, 1, w=110)
+line(midiinfo, outport)
+line(outport, panel)
+scan_done = message("portsdone", 600, 790)
+line(scan, scan_done, 0)
+line(scan_done, panel)
+
 # ================================================================== hidden Live parameters (same names as before)
 chan = numbox(20, "Channel", "MIDI Channel", 1, 16, 1, invisible=1)
 route_btn = button("ROUTE", 20, "Route", "Route to DB-01")
@@ -304,7 +320,7 @@ line(panel_route, node, len(PANEL_TARGETS))
 # ================================================================== wiring: node -> panel (and the hidden editors)
 line(router, panel, OUT["grid"])          # "steps …" / "view …"
 for sel in ("set_note", "set_gate", "set_len", "set_page", "row1", "row2", "row3", "row4", "dot1", "dot2", "dot3",
-            "dot4", "warn", "info", "ledout", "ledin", "ret"):
+            "dot4", "warn", "info", "ledout", "ledin", "ret", "link"):
     p = newobj(f"prepend {sel}", 20 + 90 * OUT[sel], 90, 1, 1)
     line(router, p, OUT[sel])
     line(p, panel)
