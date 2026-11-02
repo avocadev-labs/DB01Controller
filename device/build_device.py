@@ -99,11 +99,12 @@ def numbox(x, name, long, lo, hi, initial, unit=0, invisible=0):
                                                                                "parameter_unitstyle": unit}, invisible))
 
 
-def dial(x, name, long, lo, hi, initial):
+def dial(x, name, long, lo, hi, initial, ptype=1, unit=0):
+    """live.dial; ptype 1 = int, 0 = float (unit 1 = float display)."""
     return box("live.dial", x, UI_Y + 120, 44, 48, numinlets=1, numoutlets=2, outlettype=["", "float"],
                parameter_enable=1, varname=name,
-               saved_attribute_attributes=param(name, long, 1, None, [initial], {"parameter_mmin": lo, "parameter_mmax": hi,
-                                                                               "parameter_unitstyle": 0}))
+               saved_attribute_attributes=param(name, long, ptype, None, [initial], {"parameter_mmin": lo, "parameter_mmax": hi,
+                                                                                   "parameter_unitstyle": unit}))
 
 
 # ================================================================== engine
@@ -265,7 +266,7 @@ send_pc = button("SEND", 700, "SendPC", "Send Pattern Change")
 autopc = toggle("AUTO", 200, "AutoPC", "Auto Pattern Change", 0, invisible=1)
 tlink = toggle("BPM", 320, "TempoLink", "Tempo Link", 1, invisible=1)
 panic = button("PANIC", 760, "Panic", "All Notes Off")
-mod = dial(20, "Mod", "Mod Wheel", 0, 127, 0)
+mod = dial(20, "Mod", "Mod Wheel", 0, 127, 0, ptype=0, unit=1)   # float: automation reaches CC33's 14 bits
 bend = dial(80, "Bend", "Pitch Bend", -8192, 8191, 0)
 
 # ================================================================== wiring: parameters -> node (+ echo to the panel)

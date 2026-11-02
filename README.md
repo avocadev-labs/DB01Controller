@@ -51,7 +51,8 @@ keys, and glossy MOD/BEND knobs.
   plays the DB-01 (A W S E D F T G Y H U J K O L P ; '), Z / X or ±1 OCT change octave, and step keys 1–13 are a
   one-octave piano. Notes sound until the key is released. Shift + Enter or Esc leaves it. Typed keys only reach
   the device while it has focus; Live's own computer MIDI keyboard on the armed track also plays the DB-01.
-- **Documented controls:** mod wheel (CC1), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
+- **Documented controls:** mod wheel (CC1 + CC33 LSB, 14-bit: the Mod Wheel parameter is a float, so automation moves
+  between CC1 steps; what the DB-01's mod wheel modulates isn't documented), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
 - **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /
   CLK lights. The arrows are the DB-01's own: ▼ is what this device sends to it, ▲ is what it sends back.

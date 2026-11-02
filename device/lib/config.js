@@ -19,6 +19,7 @@ module.exports = Object.freeze({
     CC_BANK_MSB: 0,
     CC_BANK_LSB: 32,
     CC_MOD_WHEEL: 1,
+    CC_MOD_WHEEL_LSB: 33,               // firmware 1.10 takes CC33 as the mod wheel's LSB (14-bit with CC1)
     CC_ALL_NOTES_OFF: 123,
     BEND_CENTER: 8192,
     ARM_MS: 1000,                       // nothing is transmitted until this long after the device is ready

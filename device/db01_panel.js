@@ -1289,7 +1289,7 @@ function drawRight(t) {
     roundKey("sendpc", 1002, 37, "", "SEND", 0, C.red, t);
     roundKey("autopc", 1036, 37, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
     roundKey("panic", 1070, 37, "", "PANIC", 0, C.red, t);
-    dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1 \xb7 " + Math.round(p.mod), t);
+    dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1+33 \xb7 " + modText(p.mod), t);
     dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
     if (shellPass) {
         text("DB-01 PATTERN", 926, 22, 7.5, C.legend, "left");
@@ -1298,6 +1298,11 @@ function drawRight(t) {
     sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
     hit("ptnseg", 926, 26, 66, 34);
     drawBankButtons(t);
+}
+
+/** The mod value as the knob's caption: whole steps as is, a 14-bit in-between value with one decimal. */
+function modText(v) {
+    return v === Math.round(v) ? String(v) : v.toFixed(1);
 }
 
 // Bank A\u2013H as buttons under the pattern display; the current bank is lit.

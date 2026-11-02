@@ -43,7 +43,7 @@ says what the device does with each item.
 | Song Position F2 | Ignored | FW | — |
 | Bank Select CC0 + CC32 | 14-bit bank, applied by the next Program Change | 1.07, FW | Sends CC0 = 0, CC32 = bank 0–7 (A–H) |
 | Program Change | With the bank selected: pattern 0–15. Acted on only if bank ≤ 15 and program ≤ 15 | 1.07, FW | PTN 1–16 + SEND / AUTO |
-| CC1 / CC33 | Mod wheel MSB/LSB | M, FW | MOD dial (CC1) |
+| CC1 / CC33 | Mod wheel MSB/LSB | M, FW | MOD dial: CC1 then CC33, 14-bit (fractional automation lands between CC1 steps) |
 | CC123 | All Notes Off: clears the held-note stack | FW | PANIC (with bend re-centred) |
 | Any other CC | **Not handled**: the dispatcher compares only 0, 1, 32, 33, 123 | FW | **None sent.** No Cutoff/Resonance/Drive/FM CCs exist |
 | Pitch bend | Stored as a signed 14-bit offset | M, FW | BEND dial |
