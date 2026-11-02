@@ -55,7 +55,7 @@ aftertouch and Song Position. The firmware only compares CC 0, 1, 32, 33 and 123
 | DB-01 confirmation | db01-monitor listens on the DOREMiDi's MIDI IN: FA/FB/FC, clock BPM, notes | Green "DB-01 OUT: START ✓", amber on conflict (DB-01 says STOP while Live plays) or silence |
 | 64-step sequencer | 16 step keys × 4 bars, per-step on, note, gate, TIE; 8 slots saved with the Live Set; rotate, octave, transpose, clear, copy/paste, page follow | Step lights: half lit = active, full = playhead (notes this device sends) |
 | Accent-free sequencing | Notes at fixed velocity, because the DB-01 ignores velocity | — |
-| Hardware-style editing | SELECT/GATE and BACK/NOTE encoders edit the selected step. SHIFT + step key = the legend under it (SEQ, FOLLOW, LAST STEP, ◂ROT, ROT▸, TRANSP −/+, SLOT, CLEAR, COPY, PASTE, PANIC, AUTO PC, SEND PC, BANK, PATTERN) | 7-segment display + caption |
+| Hardware-style editing | SELECT/GATE and BACK/NOTE encoders edit the selected step. SHIFT + step key = the DB-01's own legend under it; LAST STEP, TRANSP, CLEAR, COPY, PASTE, BANK and PATTERN work, ACC/SLIDE/MOD/PITCH ENV/PLAY MODE/SCALE/ARPEGG/LFO/RND PATT are shown dimmed (no MIDI path). ROT = SHIFT + BAR or Shift + arrows, SLOT = SHIFT + OCT | 7-segment display + caption |
 
 The DB-01's internal sequencer and this device's sequencer run together on Live's clock. The device can't read or edit
 the internal one.

@@ -9,7 +9,7 @@ const { load } = require('./support/max_stubs');
 
 const PANEL = path.join(__dirname, '..', '..', 'device', 'db01_panel.js');
 const key = (k) => [270 + k * 40 + 20, 126];
-const AT = { play: [330, 90], stop: [370, 90], cont: [410, 90], shift: [290, 90], barright: [810, 90],
+const AT = { octup: [890, 90], octdown: [850, 90], play: [330, 90], stop: [370, 90], cont: [410, 90], shift: [290, 90], barright: [810, 90],
     note: [630, 46], gate: [572, 46], bend: [1014, 104], autopc: [1034, 44], route: [92, 116] };
 
 function panel() {
@@ -83,12 +83,14 @@ test('confirmation keeps the DB-01\'s own report apart from Live', () => {
     assert.match(m.confirmation(t, 9500).text, /SAYS START .* LIVE IS STOPPED/);
 });
 
-test('SHIFT layer: legends map to node actions, parameters and picking modes', () => {
+test('SHIFT layer: the DB-01 legends; hardware-only keys keep SHIFT and do nothing', () => {
     const v = { page: 1, bank: 2, ptn: 5, slot: 0, transpose: 24, seq: 1, follow: 0, autopc: 0, length: 32 };
+    assert.deepEqual(m.SHIFT_KEYS.map((f) => f.label), ['ACC', 'SLIDE', 'MOD', 'PITCH ENV', 'LAST STEP', 'PLAY MODE',
+        'TRANSP', 'SCALE', 'ARPEGG', 'LFO', 'RND PATT', 'CLEAR', 'COPY', 'PASTE', 'BANK', 'PATTERN']);
     assert.deepEqual(m.stepKeyAction('', 3, v), { node: ['toggle', 3] });
-    assert.deepEqual(m.stepKeyAction('shift', 0, v), { param: 'seq', value: 0 });
-    assert.deepEqual(m.stepKeyAction('shift', 6, v), { param: 'transpose', value: 24 });
-    assert.deepEqual(m.stepKeyAction('shift', 8, v), { node: ['clear'] });
+    assert.deepEqual(m.stepKeyAction('shift', 0, v), { mode: 'shift' });
+    assert.deepEqual(m.stepKeyAction('shift', 6, v), { mode: 'transp' });
+    assert.deepEqual(m.stepKeyAction('shift', 11, v), { node: ['clear'] });
     assert.deepEqual(m.stepKeyAction('shift', 14, v), { mode: 'bank' });
     assert.deepEqual(m.stepKeyAction('bank', 3, v), { param: 'bank', value: 3 });
     assert.deepEqual(m.stepKeyAction('bank', 9, v), {});
@@ -140,7 +142,7 @@ test('SHIFT + BANK, then a step key picks bank C; SHIFT + CLEAR clears', () => {
     click(d, key(2));
     assert.deepEqual(sent(d).pop(), ['bank', 2]);
     assert.equal(d.ctx.state.mode, '');
-    click(d, AT.shift); d.paint(); click(d, key(8));
+    click(d, AT.shift); d.paint(); click(d, key(11));
     assert.deepEqual(sent(d).pop(), ['node', 'clear']);
 });
 
@@ -150,7 +152,7 @@ test('the computer Shift key is the SHIFT key: held = SHIFT layer, shift-click r
     assert.equal(d.ctx.state.mode, 'shift');
     d.msg('shiftkey', 0);
     assert.equal(d.ctx.state.mode, '');
-    click(d, key(8), { shift: true });
+    click(d, key(11), { shift: true });
     assert.deepEqual(sent(d).pop(), ['node', 'clear']);
     d.msg('shiftkey', 1);
     click(d, key(14), { shift: true });
@@ -158,6 +160,55 @@ test('the computer Shift key is the SHIFT key: held = SHIFT layer, shift-click r
     assert.equal(d.ctx.state.mode, 'bank', 'releasing Shift keeps a picked mode open');
     click(d, key(2));
     assert.deepEqual(sent(d).pop(), ['bank', 2]);
+});
+
+test('TRANSP: one-octave keyboard from the current octave; black keys dimmer; OCT keys move by an octave', () => {
+    const v = { page: 0, transpose: 3, length: 16 };
+    assert.deepEqual(m.stepKeyAction('transp', 7, v), { param: 'transpose', value: 7 });
+    assert.deepEqual(m.stepKeyAction('transp', 13, v), {});
+    assert.deepEqual(m.stepKeyAction('transp', 2, { ...v, transpose: -5 }), { param: 'transpose', value: -10 });
+    const lights = m.modeLights('transp', v);
+    assert.equal(lights[3], 1);
+    assert.ok(lights[1] < lights[0], 'C# dimmer than C');
+    assert.equal(lights[14], 0);
+    assert.equal(m.modeDisplay('transp', { ...v, transpose: -12 }), 't-12');
+    const d = panel();
+    d.msg('param', 'transpose', 5);
+    click(d, AT.shift); d.paint(); click(d, key(6));
+    assert.equal(d.ctx.state.mode, 'transp');
+    click(d, AT.octup);
+    assert.deepEqual(sent(d).pop(), ['transpose', 17]);
+});
+
+test('moved SHIFT functions: SHIFT + BAR rotates, SHIFT + OCT steps the slot, SEQ/FOLLOW click toggles', () => {
+    const d = panel();
+    d.msg('shiftkey', 1);
+    click(d, AT.barright);
+    assert.deepEqual(sent(d).pop(), ['node', 'right']);
+    click(d, AT.octup);
+    assert.deepEqual(sent(d).pop(), ['slot', 1]);
+    click(d, AT.octdown);
+    assert.deepEqual(sent(d).pop(), ['slot', 0]);
+    d.msg('shiftkey', 0);
+    click(d, AT.barright);
+    assert.deepEqual(sent(d).pop(), ['page', 1], 'without SHIFT the BAR key still changes bars');
+    d.paint();
+    const follow = d.ctx.hits.find((h) => h.id === 'follow');
+    const seq = d.ctx.hits.find((h) => h.id === 'seq');
+    d.ctx.onclick((follow.x + 4) * d.ctx.geom.scale + d.ctx.geom.ox, (follow.y + 4) * d.ctx.geom.scale + d.ctx.geom.oy, 1, 0, 0, 0, 0, 0);
+    assert.deepEqual(sent(d).pop(), ['follow', 0]);
+    d.ctx.onclick((seq.x + 4) * d.ctx.geom.scale + d.ctx.geom.ox, (seq.y + 4) * d.ctx.geom.scale + d.ctx.geom.oy, 1, 0, 0, 0, 0, 0);
+    assert.deepEqual(sent(d).pop(), ['seq', 0]);
+});
+
+test('computer keyboard: Shift + arrow keys rotate the pattern; arrows alone do nothing', () => {
+    const d = panel();
+    d.msg('keydown', 29);
+    assert.equal(sent(d).length, 0);
+    d.msg('shiftkey', 1);
+    d.msg('keydown', 28);
+    d.msg('keydown', 29);
+    assert.deepEqual(sent(d), [['node', 'left'], ['node', 'right']]);
 });
 
 test('PLAY: start, then pause, then continue; STOP while parked goes back to bar 1', () => {
@@ -230,7 +281,7 @@ test('every mode × transport state paints, also at 1.5× size', () => {
     const d = load(PANEL, { width: 1695, height: 254 });
     d.ctx.bang();
     let n = 0;
-    for (const mode of ['', 'shift', 'bank', 'ptn', 'slot', 'last']) {
+    for (const mode of ['', 'shift', 'bank', 'ptn', 'transp', 'last']) {
         for (const playing of [0, 1]) {
             d.ctx.state.mode = mode;
             d.live.notify('is_playing', playing);

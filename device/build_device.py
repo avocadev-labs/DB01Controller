@@ -217,6 +217,11 @@ shift_poll = newobj("modifiers 30", 20, 670, 1, 5, ["int"] * 5, w=90)
 shift_key = newobj("prepend shiftkey", 120, 670, 1, 1, w=110)
 line(shift_poll, shift_key)
 line(shift_key, panel)
+# Typed keys (while the device has focus): Shift + arrows rotate the pattern.
+typed = newobj("key", 240, 670, 0, 4, ["int", "int", "int", "int"], w=40)
+typed_key = newobj("prepend keydown", 300, 670, 1, 1, w=110)
+line(typed, typed_key)
+line(typed_key, panel)
 
 # ================================================================== hidden Live parameters (same names as before)
 chan = numbox(20, "Channel", "MIDI Channel", 1, 16, 1, invisible=1)

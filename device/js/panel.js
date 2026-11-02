@@ -30,16 +30,19 @@ var MAX_TEMPO = 999;
 var KEY_X = 270;            // first step key
 var KEY_PITCH = 40;
 var KEY_Y = 104;
+var KEY_LEFT = 28;          // Max [key] codes for the arrow keys
+var KEY_RIGHT = 29;
+var BEAT_KEYS = 4;          // every 4th trigger is a white beat key
 var BEZEL = 32;
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
     dim: [0.47, 0.47, 0.5, 1], faint: [0.30, 0.30, 0.32, 1], white: [0.95, 0.95, 0.96, 1],
     red: [1.0, 0.18, 0.12, 1], redGlow: [1.0, 0.12, 0.06, 1], amber: [1.0, 0.62, 0.15, 1],
-    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1], bezelTop: [0.86, 0.86, 0.88, 1],
-    bezelBottom: [0.66, 0.66, 0.68, 1], capOff: [0.62, 0.62, 0.64, 1], capOffEdge: [0.38, 0.38, 0.40, 1],
+    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1],
+    capOff: [0.62, 0.62, 0.64, 1], capOffEdge: [0.38, 0.38, 0.40, 1],
     coral: [1.0, 0.42, 0.34, 1], coralGlow: [1.0, 0.32, 0.22, 1],   // lit step keys and lamps, as on the unit
-    grey: [0.55, 0.55, 0.57, 1]
+    grey: [0.55, 0.55, 0.57, 1], black: [0.02, 0.02, 0.025, 1]
 };
 
 var state = {
@@ -116,6 +119,18 @@ function shiftkey(on) {
     mgraphics.redraw();
 }
 
+/**
+ * A key typed while the device has focus (patcher [key], first outlet). Shift + ← / → rotates the pattern, the
+ * keyboard twin of SHIFT + BAR ◂ ▸.
+ * @param code  Max's key code: 28 = ←, 29 = →
+ */
+function keydown(code) {
+    if (state.mode !== "shift" || (code !== KEY_LEFT && code !== KEY_RIGHT)) return;
+    toNode(code === KEY_LEFT ? "left" : "right");
+    state.pressAt[code === KEY_LEFT ? "barleft" : "barright"] = now();
+    mgraphics.redraw();
+}
+
 function frame() {
     if (song) observeTransport(transport, transport.playing, Number(song.get("current_song_time")[0]));
     expireTransport(transport, now());
@@ -168,7 +183,7 @@ var PARAM_DISPLAY = {
     bank: function (v) { return ["pattern", patternDisplay(v, state.params.ptn)]; },
     ptn: function (v) { return ["pattern", patternDisplay(state.params.bank, v)]; },
     slot: function (v) { return ["slot", "SL" + (v + 1)]; },
-    transpose: function (v) { return ["transpose", "t" + (v < 0 ? "-" : " ") + Math.abs(v)]; },
+    transpose: function (v) { return ["transpose", transposeDisplay(v)]; },
     mod: function (v) { return ["mod", String(Math.round(v))]; },
     bend: function (v) { return ["bend", bendDisplay(v)]; },
     page: function (v) { return ["page", "br" + (v + 1)]; }
@@ -520,7 +535,7 @@ function drawDisplay(t) {
     var kind = "tempo", str = tempoDisplay(state.tempo);
     if (state.mode && state.mode !== "shift") {
         str = modeDisplay(state.mode, displayView());
-        kind = {bank: "bank", ptn: "pattern", slot: "slot", last: "len"}[state.mode];
+        kind = {bank: "bank", ptn: "pattern", transp: "transpose", last: "len"}[state.mode];
     } else if (t - d.at < DISPLAY_MS) {
         str = d.text;
         kind = d.kind;
@@ -542,10 +557,14 @@ function drawStepInfo() {
     var x = 672;
     text(state.info || "STEP --", x, 40, 7.5, C.white, "left");
     var p = state.params;
-    text("SLOT " + (p.slot + 1) + " · LEN " + state.meta.length + " · TRANSP " + (p.transpose > 0 ? "+" : "")
-        + p.transpose + " · FOLLOW " + (p.follow ? "ON" : "OFF"), x, 52, 6.5, C.legend, "left");
-    text(!p.seq ? "SEQUENCER OFF" : transport.playing ? "SEQUENCER PLAYING" : "SEQUENCER READY", x, 63, 6.5,
+    var w = text("SLOT " + (p.slot + 1) + " · LEN " + state.meta.length + " · TRANSP " + (p.transpose > 0 ? "+" : "")
+        + p.transpose + " · ", x, 52, 6.5, C.legend, "left");
+    // FOLLOW and SEQ are click toggles (their SHIFT keys became the DB-01's own legends)
+    var fw = text("FOLLOW " + (p.follow ? "ON" : "OFF"), x + w, 52, 6.5, p.follow ? C.white : C.legend, "left");
+    hit("follow", x + w - 2, 44, fw + 4, 11);
+    var sw = text(!p.seq ? "SEQUENCER OFF" : transport.playing ? "SEQUENCER PLAYING" : "SEQUENCER READY", x, 63, 6.5,
         p.seq && transport.playing ? C.green : C.dim, "left");
+    hit("seq", x - 2, 55, sw + 4, 11);
 }
 
 function keyCenter(k) {
@@ -590,11 +609,14 @@ function drawStepKeys(t) {
         var press = pressed("key" + k, t) ? 1 : 0;
         // like the DB-01: active steps half-dimmed, the playhead fully lit
         var heat = lights ? lights[k] : playing ? (cell.on ? 1 : 0.55) : cell.on && inLen ? 0.42 : 0;
-        linear(bx, by, bx, by + BEZEL, [[0, C.bezelTop], [1, C.bezelBottom]]);
+        // the trigger itself: beat keys (1, 5, 9, 13) solid white, the rest black with a thin white outline; what is
+        // on or playing is shown by the cap and glow on top, never by the trigger
+        var beat = k % BEAT_KEYS === 0;
+        setc(beat ? C.white : C.black);
         roundRect(bx, by, BEZEL, BEZEL, 2);
         g.fill();
-        setc([0, 0, 0, 0.35]);
-        roundRect(bx, by, BEZEL, BEZEL, 2);
+        setc(beat ? [0, 0, 0, 0.35] : C.white);
+        roundRect(bx + 0.4, by + 0.4, BEZEL - 0.8, BEZEL - 0.8, 2);
         g.set_line_width(0.8);
         g.stroke();
         if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.coralGlow, heat * 0.8);
@@ -616,7 +638,7 @@ function drawStepKeys(t) {
             roundRect(bx, by, BEZEL, BEZEL, 2);
             g.fill();
         }
-        text(String(abs + 1), bx + 2, by + 7, 5.5, [0.3, 0.3, 0.32, 1], "left");
+        text(String(abs + 1), bx + 2, by + 7, 5.5, beat ? [0.3, 0.3, 0.32, 1] : C.legend, "left");
         // gate bar along the bezel's bottom edge; TIE = full width plus a link to the next key
         setc(cell.on ? [0.85, 0.12, 0.08, 1] : [0.35, 0.35, 0.37, 1]);
         g.rectangle(bx + 3, by + BEZEL - 3.5, (BEZEL - 6) * Math.min(cell.gate, TIE_GATE) / TIE_GATE, 1.6);
@@ -630,7 +652,8 @@ function drawStepKeys(t) {
         }
         text(noteName(cell.note), cx, by + BEZEL + 9, 7, cell.on && inLen ? C.white : C.dim, "center");
         var legend = SHIFT_KEYS[k].label;
-        text(legend, cx, by + BEZEL + 18, 6, state.mode === "shift" ? C.amber : C.dim, "center", null, KEY_PITCH - 9);
+        var legendColour = state.mode !== "shift" ? C.dim : SHIFT_KEYS[k].kind === "none" ? C.faint : C.amber;
+        text(legend, cx, by + BEZEL + 18, 6, legendColour, "center", null, KEY_PITCH - 9);
         hit("key", bx, by, BEZEL, BEZEL, k);
     }
 }
@@ -751,8 +774,17 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
         transportPress(h.id);
     } else if (h.id === "shift") {
         state.mode = state.mode ? "" : "shift";
+    } else if ((h.id === "barleft" || h.id === "barright") && state.mode === "shift") {
+        toNode(h.id === "barleft" ? "left" : "right");   // SHIFT + BAR = rotate the pattern
     } else if (h.id === "barleft" || h.id === "barright") {
         send("page", clamp(state.params.page + (h.id === "barleft" ? -1 : 1), 0, PAGES - 1));
+    } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "transp") {
+        send("transpose", clamp(state.params.transpose + (h.id === "octup" ? OCTAVE : -OCTAVE), -TRANSPOSE_RANGE,
+            TRANSPOSE_RANGE));
+    } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "shift") {
+        send("slot", clamp(state.params.slot + (h.id === "octup" ? 1 : -1), 0, SLOTS - 1));   // SHIFT + OCT = slot
+    } else if (h.id === "seq" || h.id === "follow") {
+        send(h.id, state.params[h.id] ? 0 : 1);
     } else if (h.id === "bar") {
         send("page", h.arg);
     } else if (h.id === "octdown" || h.id === "octup" || h.id === "sendpc" || h.id === "panic" || h.id === "route") {

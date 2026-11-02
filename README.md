@@ -14,8 +14,8 @@ keys, and glossy MOD/BEND knobs.
   The DB-01 follows through Live's MIDI Sync. Next to Live's state the panel shows what the **DB-01 itself sends
   back** on its MIDI OUT (Start/Stop, clock BPM): green when it confirms, amber when it disagrees or stays silent.
 - **SHIFT:** the computer's Shift key works as the DB-01's SHIFT. Hold it to light SHIFT and show the SHIFT layer,
-  click a step key to run its SHIFT function (BANK, PATTERN, SLOT, LAST STEP, CLEAR …), release to leave it.
-  Clicking the panel's SHIFT key still toggles the layer.
+  click a step key to run its SHIFT function (LAST STEP, TRANSP, CLEAR, BANK …), release to leave it. Shift + ← / →
+  rotates the pattern. Clicking the panel's SHIFT key still toggles the layer.
 - **Tempo:** the red display shows Live's BPM and is also its tempo control. Drag it up/down or scroll on it
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
@@ -28,11 +28,15 @@ keys, and glossy MOD/BEND knobs.
   - Eight patterns are saved in the Live Set, with page follow, length, rotate, octave, transpose, clear and
     copy/paste. The sequencer **generates its own notes** from Live's transport; it does not read or edit the DB-01's
     internal sequencer.
-- **SHIFT layer:** SHIFT, then a step key, does what the legend under that key says:
-  - **Sequencer:** SEQ, FOLLOW, LAST STEP, ◂ ROT, ROT ▸, TRANSP −/+, SLOT.
-  - **Pattern tools:** CLEAR, COPY, PASTE, PANIC.
-  - **DB-01 patterns:** AUTO PC, SEND PC, BANK, PATTERN.
-  - BANK, PATTERN, SLOT and LAST STEP light the choices on the step keys, as on the DB-01.
+- **Step keys** are drawn like triggers: 1, 5, 9 and 13 solid white, the rest black with a thin white outline. The
+  round cap on top shows what is on, playing or selected.
+- **SHIFT layer:** the step keys carry the DB-01's own legends (manual p1): ACC, SLIDE, MOD, PITCH ENV, LAST STEP,
+  PLAY MODE, TRANSP, SCALE, ARPEGG, LFO, RND PATT, CLEAR, COPY, PASTE, BANK, PATTERN.
+  - Working (amber): LAST STEP, TRANSP, CLEAR, COPY, PASTE, BANK, PATTERN. TRANSP turns the keys into a one-octave
+    keyboard (keys 1–13 = 0 to +12 semitones) and ±1 OCT moves it by an octave, as on the DB-01.
+  - Dimmed: the DB-01's internal functions, which have no MIDI path (see docs/CAPABILITIES.md). They do nothing.
+  - Moved: ◂ ROT / ROT ▸ = SHIFT + BAR ◂ ▸ (or Shift + ← / →), SLOT = SHIFT + −1 / +1 OCT, SEQ and FOLLOW = click
+    their words in the step info. PANIC, AUTO PC and SEND PC are the round keys on the right.
 - **DB-01 internal patterns:** Bank A–H and pattern 1–16 by Bank Select + Program Change (firmware 1.07+).
 - **Documented controls:** mod wheel (CC1), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).

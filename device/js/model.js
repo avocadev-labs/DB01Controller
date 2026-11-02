@@ -14,26 +14,30 @@ var RETURN_FRESH_MS = 1500;         // a DB-01 OUT report older than this no lon
 var NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 var BANK_NAMES = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
-// SHIFT layer: what each step key does with SHIFT lit, printed under the key like the DB-01's own legends.
-// kind "act" = one node message, "mode" = the next step key picks a value, "toggle"/"step" = a parameter.
+// SHIFT layer: the legends printed under the DB-01's step keys (manual p1, p5), in hardware order. kind "act" = one
+// node message, "mode" = the next step key picks a value, "none" = a DB-01 internal function with no MIDI path
+// (docs/CAPABILITIES.md): the legend is shown dimmed and the key does nothing.
 var SHIFT_KEYS = [
-    {label: "SEQ", kind: "toggle", param: "seq"},
-    {label: "FOLLOW", kind: "toggle", param: "follow"},
+    {label: "ACC", kind: "none"},
+    {label: "SLIDE", kind: "none"},
+    {label: "MOD", kind: "none"},
+    {label: "PITCH ENV", kind: "none"},
     {label: "LAST STEP", kind: "mode", mode: "last"},
-    {label: "◂ ROT", kind: "act", node: "left"},
-    {label: "ROT ▸", kind: "act", node: "right"},
-    {label: "TRANSP -", kind: "step", param: "transpose", by: -1},
-    {label: "TRANSP +", kind: "step", param: "transpose", by: 1},
-    {label: "SLOT", kind: "mode", mode: "slot"},
+    {label: "PLAY MODE", kind: "none"},
+    {label: "TRANSP", kind: "mode", mode: "transp"},
+    {label: "SCALE", kind: "none"},
+    {label: "ARPEGG", kind: "none"},
+    {label: "LFO", kind: "none"},
+    {label: "RND PATT", kind: "none"},
     {label: "CLEAR", kind: "act", node: "clear"},
     {label: "COPY", kind: "act", node: "copy"},
     {label: "PASTE", kind: "act", node: "paste"},
-    {label: "PANIC", kind: "act", node: "panic"},
-    {label: "AUTO PC", kind: "toggle", param: "autopc"},
-    {label: "SEND PC", kind: "act", node: "sendpc"},
     {label: "BANK", kind: "mode", mode: "bank"},
     {label: "PATTERN", kind: "mode", mode: "ptn"}
 ];
+var TRANSPOSE_RANGE = 24;
+var OCTAVE = 12;
+var BLACK_KEYS = [1, 3, 6, 8, 10];      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
 // Every node selector the panel sends (the patcher test checks each has a controller handler).
 var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "left", "right", "octdown", "octup", "clear", "copy",
     "paste", "panic", "sendpc", "route"];
@@ -102,6 +106,10 @@ function patternDisplay(bank, ptn) {
 
 function bendDisplay(v) {
     return pad3(Math.round(v / 8192 * 99));
+}
+
+function transposeDisplay(v) {
+    return "t" + (v < 0 ? "-" : " ") + Math.abs(v);
 }
 
 function tempoDisplay(bpm) {
@@ -216,24 +224,31 @@ function confirmation(t, now) {
 
 // ------------------------------------------------------------------ SHIFT layer
 
+/** The octave TRANSP's one-octave keyboard starts at, so the current transposition stays on the keys. */
+function transposeBase(transpose) {
+    return Math.floor(transpose / OCTAVE) * OCTAVE;
+}
+
 /**
  * What a step key press means in the current mode.
- * @param mode   "" | "shift" | "last" | "slot" | "bank" | "ptn"
+ * @param mode   "" | "shift" | "last" | "transp" | "bank" | "ptn"
  * @param key    0..15 on the visible page
  * @param view   {page, bank, ptn, slot, transpose, seq, follow, autopc}
  * @return {param, value} | {node: [selector, args…]} | {mode} | {} (nothing)
  */
 function stepKeyAction(mode, key, view) {
     if (mode === "last") return {param: "len", value: view.page * STEP_KEYS + key + 1};
-    if (mode === "slot") return key < SLOTS ? {param: "slot", value: key} : {};
+    if (mode === "transp") {
+        return key <= OCTAVE ? {param: "transpose", value: clamp(transposeBase(view.transpose) + key, -TRANSPOSE_RANGE,
+            TRANSPOSE_RANGE)} : {};
+    }
     if (mode === "bank") return key < BANKS ? {param: "bank", value: key} : {};
     if (mode === "ptn") return {param: "ptn", value: key};
     if (mode !== "shift") return {node: ["toggle", key]};
     var f = SHIFT_KEYS[key];
     if (f.kind === "act") return {node: [f.node]};
     if (f.kind === "mode") return {mode: f.mode};
-    if (f.kind === "toggle") return {param: f.param, value: view[f.param] ? 0 : 1};
-    return {param: f.param, value: clamp(view[f.param] + f.by, -24, 24)};
+    return {mode: "shift"};
 }
 
 /** The lit state of each step key in a picking mode (value picked = full, choices = dim). */
@@ -242,10 +257,11 @@ function modeLights(mode, view) {
     for (var k = 0; k < STEP_KEYS; k++) {
         var on = 0;
         if (mode === "bank") on = k === view.bank ? 1 : k < BANKS ? 0.3 : 0;
-        else if (mode === "slot") on = k === view.slot ? 1 : k < SLOTS ? 0.3 : 0;
+        else if (mode === "transp") on = k > OCTAVE ? 0 : k === view.transpose - transposeBase(view.transpose) ? 1
+            : BLACK_KEYS.indexOf(k % OCTAVE) >= 0 ? 0.3 : 0.5;
         else if (mode === "ptn") on = k === view.ptn ? 1 : 0.3;
         else if (mode === "last") on = view.page * STEP_KEYS + k < view.length ? 0.3 : 0;
-        else if (mode === "shift") on = 0.12;
+        else if (mode === "shift") on = SHIFT_KEYS[k].kind === "none" ? 0 : 0.12;
         out.push(on);
     }
     return out;
@@ -255,7 +271,7 @@ function modeLights(mode, view) {
 function modeDisplay(mode, view) {
     if (mode === "bank") return "b" + BANK_NAMES[view.bank] + " ";
     if (mode === "ptn") return patternDisplay(view.bank, view.ptn);
-    if (mode === "slot") return "SL" + (view.slot + 1);
+    if (mode === "transp") return transposeDisplay(view.transpose);
     if (mode === "last") return "L" + (view.length < 10 ? " " : "") + view.length;
     return "";
 }
@@ -276,6 +292,6 @@ if (typeof module !== "undefined") {
         tempoDisplay: tempoDisplay, createTransport: createTransport, observeTransport: observeTransport,
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
-        modeLights: modeLights, modeDisplay: modeDisplay, displayCaption: displayCaption
+        modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, displayCaption: displayCaption
     };
 }
