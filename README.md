@@ -54,6 +54,8 @@ keys, and glossy MOD/BEND knobs.
 - **Documented controls:** mod wheel (CC1 + CC33 LSB, 14-bit: the Mod Wheel parameter is a float, so automation moves
   between CC1 steps; what the DB-01's mod wheel modulates isn't documented), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
+- **Push:** four parameter banks (Transport, Step Edit, Pattern, Mod / Bend). Everything in them is a normal
+  automatable Live parameter, so Macros and automation reach it too.
 - **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /
   CLK lights. The arrows are the DB-01's own: ▼ is what this device sends to it, ▲ is what it sends back.
 

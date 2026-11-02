@@ -74,7 +74,7 @@ def param(short, long, ptype, enum=None, initial=None, extra=None, invisible=0):
 
 
 def button(text, x, name, long, mappable=False):
-    """Momentary live.text. Transport buttons stay automatable/mappable in Live; the rest are stored only."""
+    """Momentary live.text. Mappable = Automated and Stored (Push, Macros, automation); the rest are stored only."""
     return box("live.text", x, UI_Y, 48, 18, mode=0, text=text, texton=text, numinlets=1, numoutlets=2,
                outlettype=["", ""], parameter_enable=1, varname=name,
                saved_attribute_attributes=param(name, long, 2, ["0", "1"], invisible=0 if mappable else 1))
@@ -245,15 +245,18 @@ line(scan, scan_done, 0)
 line(scan_done, panel)
 
 # ================================================================== hidden Live parameters (same names as before)
+# Everything a performer reaches for is Automated and Stored, so Push (banks below), Macros and automation get it.
+# Only the setup controls (channel, ROUTE) stay stored-only.
 chan = numbox(20, "Channel", "MIDI Channel", 1, 16, 1, invisible=1)
 route_btn = button("ROUTE", 20, "Route", "Route to DB-01")
-page = tab(["1", "2", "3", "4"], 20, "Page", "Page", invisible=1)
-follow = toggle("FOLLOW", 80, "Follow", "Page Follow", 1, invisible=1)
-length = numbox(80, "Length", "Length", 1, 64, 16, invisible=2)
-note = numbox(140, "Note", "Step Note", 0, 127, 48, unit=8, invisible=2)
-gate = numbox(200, "Gate", "Step Gate", 5, 100, 50, unit=5, invisible=2)
+page = tab(["1", "2", "3", "4"], 20, "Page", "Page")
+follow = toggle("FOLLOW", 80, "Follow", "Page Follow", 1)
+# The step editors edit the selected step; node ignores them until armed, so their recall at load edits nothing.
+length = numbox(80, "Length", "Length", 1, 64, 16)
+note = numbox(140, "Note", "Step Note", 0, 127, 48, unit=8)
+gate = numbox(200, "Gate", "Step Gate", 5, 100, 50, unit=5)
 TOOLS = ["left", "right", "octdown", "octup", "clear", "copy", "paste"]
-tool_buttons = [(button(sel, 80 + 60 * i, f"T{sel}", f"Tool {sel}"), sel) for i, sel in enumerate(TOOLS)]
+tool_buttons = [(button(sel, 80 + 60 * i, f"T{sel}", f"Tool {sel}", mappable=True), sel) for i, sel in enumerate(TOOLS)]
 transpose = numbox(260, "Transpose", "Transpose", -24, 24, 0, unit=7)
 slot = tab([str(i) for i in range(1, 9)], 160, "Slot", "Pattern Slot")
 play = button("PLAY", 520, "Play", "Play", mappable=True)
@@ -262,10 +265,11 @@ cont = button("CONT", 640, "Continue", "Continue", mappable=True)
 seq = toggle("SEQ", 140, "Sequencer", "Sequencer On", 1)
 bank = tab(list("ABCDEFGH"), 300, "Bank", "DB-01 Bank")
 ptn = tab([str(i) for i in range(1, 17)], 440, "Ptn", "DB-01 Pattern")
-send_pc = button("SEND", 700, "SendPC", "Send Pattern Change")
-autopc = toggle("AUTO", 200, "AutoPC", "Auto Pattern Change", 0, invisible=1)
-tlink = toggle("BPM", 320, "TempoLink", "Tempo Link", 1, invisible=1)
-panic = button("PANIC", 760, "Panic", "All Notes Off")
+send_pc = button("SEND", 700, "SendPC", "Send Pattern Change", mappable=True)
+autopc = toggle("AUTO", 200, "AutoPC", "Auto Pattern Change", 0)
+tlink = toggle("BPM", 320, "TempoLink", "Tempo Link", 1)
+panic = button("PANIC", 760, "Panic", "All Notes Off", mappable=True)
+resync_btn = button("RESYNC", 820, "Resync", "Resync", mappable=True)   # the panel's RESYNC (it needs Live's song time)
 mod = dial(20, "Mod", "Mod Wheel", 0, 127, 0, ptype=0, unit=1)   # float: automation reaches CC33's 14 bits
 bend = dial(80, "Bend", "Pitch Bend", -8192, 8191, 0)
 
@@ -309,6 +313,38 @@ press_buttons = [(route_btn, "route"), (play, "play"), (stop, "stop"), (cont, "c
 for i, (ui, sel) in enumerate(press_buttons + tool_buttons):
     press(ui, sel, 20 + 100 * (i % 7), 600 + 70 * (i // 7))
 
+resync_press = newobj("route 1 bang", 820, 600, 1, 3, w=80)
+line(resync_btn, resync_press)
+resync_key = message("resynckey", 820, 628)
+line(resync_press, resync_key, 0)
+line(resync_press, resync_key, 1)
+line(resync_key, panel)
+
+# ================================================================== Push banks
+# Eight encoders per bank, ordered as on the panel (Ableton's guideline). Names are parameter long names; "-" = empty.
+BANKS = [
+    ("Transport", ["Play", "Stop", "Continue", "Sequencer On", "Tempo Link", "Resync", "Mod Wheel", "Pitch Bend"]),
+    ("Step Edit", ["Step Note", "Step Gate", "Page", "Page Follow", "Length", "Transpose", "Tool left", "Tool right"]),
+    ("Pattern", ["Pattern Slot", "Tool copy", "Tool paste", "Tool clear", "DB-01 Bank", "DB-01 Pattern",
+                 "Send Pattern Change", "Auto Pattern Change"]),
+    ("Mod / Bend", ["Mod Wheel", "Pitch Bend", "Transpose", "Tool octdown", "Tool octup", "All Notes Off", "-", "-"]),
+]
+
+
+def parameters_block():
+    """The patcher's 'parameters' dict: every parameter by box id, plus the Push banks (what Max's Parameter Banks
+    window writes)."""
+    block = {}
+    for b in boxes:
+        v = b["box"].get("saved_attribute_attributes", {}).get("valueof")
+        if v:
+            block[b["box"]["id"]] = [v["parameter_longname"], v["parameter_shortname"], 0]
+    block["parameterbanks"] = {str(i): {"index": i, "name": name, "parameters": names}
+                               for i, (name, names) in enumerate(BANKS)}
+    block["inherited_shortname"] = 1
+    return block
+
+
 # ================================================================== wiring: panel -> parameters / node
 PANEL_TARGETS = [(ui, sel) for ui, sel in CACHED + EDITORS]
 panel_route = newobj("route " + " ".join(sel for _, sel in PANEL_TARGETS) + " node", 20, 900, 1,
@@ -346,7 +382,7 @@ patcher = {"patcher": {
     "toolbars_unpinned_last_save": 0, "tallnewobj": 0, "boxanimatetime": 200, "enablehscroll": 1, "enablevscroll": 1,
     "devicewidth": float(W), "description": DESC, "digest": "Erica Synths DB-01 sequencer and controller",
     "tags": "Erica Synths DB-01 Bassline sequencer MIDI", "style": "", "subpatcher_template": "",
-    "boxes": boxes, "lines": lines, "dependency_cache": [], "autosave": 0}}
+    "boxes": boxes, "lines": lines, "parameters": parameters_block(), "dependency_cache": [], "autosave": 0}}
 
 
 def write_panel_script():

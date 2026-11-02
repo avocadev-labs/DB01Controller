@@ -54,3 +54,10 @@
   to that floor and is then cut with "…" (`fitLabel`). State words are 12 px or more, keys 16 px tall or more, lamps
   r ≥ 3.5. On the SHIFT layer the note names give way to the legends, two-word legends on two lines, so none is cut
   there. The extra 130 px over the old 1130 hold the shared SYNC/transport strip, not more controls.
+- **Push banks; key controls Automated.** The patcher's `parameters.parameterbanks` (what Max's Parameter Banks
+  window writes, by parameter long name) gives Push four banks of eight: Transport (Play, Stop, Continue, SYNC RUN,
+  SYNC BPM, Resync, Mod, Bend), Step Edit (Note, Gate, Page, Follow, Length, Transpose, Rotate ◂ ▸), Pattern (Slot,
+  Copy, Paste, Clear, DB-01 Bank/Pattern, Send/Auto PC) and Mod / Bend. Every parameter in them is Automated and
+  Stored; only MIDI Channel and ROUTE stay stored-only. RESYNC became a parameter (`Resync`) that presses the panel's
+  key. The step editors are Automated too, so node ignores note/gate/len until armed: Live's recall at load must not
+  edit the selected step. Not verified on a Push yet.

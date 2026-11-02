@@ -954,6 +954,12 @@ function drawUnitState(u, x, y, w, h) {
     text(u.caption, x + w / 2, y + h + 14, 6.5, C.dim, "center", null, w);
 }
 
+/** The Resync Live parameter (Push, Macro, automation): same as clicking RESYNC. */
+function resynckey() {
+    startRealign();
+    invalidate();
+}
+
 /** RESYNC: the unit restarts on Live's next bar line while playing, or is reset at once while stopped. */
 function startRealign() {
     if (!song) return;

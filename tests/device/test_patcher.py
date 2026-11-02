@@ -82,7 +82,7 @@ def main():
     to_panel = {t.split()[1] for t in texts if t.startswith("prepend ")}
     node_inputs = {ln["patchline"]["source"][0] for ln in p["lines"] if ln["patchline"]["destination"][0] == node_id(boxes)}
     sent = {boxes[b]["text"].split()[1] for b in node_inputs if boxes[b].get("text", "").startswith("prepend ")}
-    sent |= {b["text"] for b in boxes.values() if b["maxclass"] == "message"} - {"init", "portsdone"}
+    sent |= {b["text"] for b in boxes.values() if b["maxclass"] == "message"} - {"init", "portsdone", "resynckey"}
     sent |= {"live"} | set(panel_node_actions())  # from db01live.js and the panel
     handled = controller_selectors()
     check(sent <= handled, "every message the patcher sends to node has a handler" + (f": {sorted(sent - handled)}" if not sent <= handled else ""))
@@ -116,6 +116,19 @@ def main():
           and (by_text.get("portsdone"), 0, panel_id) in edges
           and any(t.startswith("metro 2000") for t in texts), "Max's MIDI device list reaches the panel every 2 s")
     check(sum(t == "midiout" for t in texts) == 1, "exactly one midiout (the track's MIDI To)")
+
+    automated = {v["parameter_longname"] for v in params if v.get("parameter_invisible", 0) == 0}
+    banks = p.get("parameters", {}).get("parameterbanks", {})
+    named = [n for bank in banks.values() for n in bank["parameters"] if n != "-"]
+    check(len(banks) >= 3 and all(len(b["parameters"]) <= 8 for b in banks.values()),
+          f"{len(banks)} Push banks of at most 8 parameters")
+    check(set(named) <= automated, "every bank parameter exists and is Automated and Stored"
+          + (f": {sorted(set(named) - automated)}" if not set(named) <= automated else ""))
+    check({"Play", "Stop", "Mod Wheel", "Pitch Bend", "DB-01 Bank", "DB-01 Pattern", "Step Note", "Resync"} <= set(named),
+          "the key controls are on Push")
+    ids = {k for k in p["parameters"] if k.startswith("obj-")}
+    check(ids == {i for i, b in boxes.items() if "saved_attribute_attributes" in b}, "the parameters block lists every parameter")
+    check((by_text.get("resynckey"), 0, panel_id) in edges, "the Resync parameter reaches the panel")
 
     print(f"patcher checks: {'all passed' if not failures else str(len(failures)) + ' FAILED'}")
     return 1 if failures else 0

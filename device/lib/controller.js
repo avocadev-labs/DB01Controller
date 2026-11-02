@@ -153,9 +153,10 @@ function createController(io) {
         mod(v) { S.mod = v; send(midi.modWheel(S.channel, v)); },
         bend(v) { S.bend = v; send(midi.pitchBend(S.channel, v)); },
         // selected-step editors and pattern tools
-        note(v) { commit(P.setNote(current(), S.sel, v)); },
-        gate(v) { commit(P.setGate(current(), S.sel, v)); },
-        len(v) { commit(P.setLength(current(), v)); },
+        // The step editors are Automated parameters: Live recalls them at load, which must never edit the pattern.
+        note(v) { if (S.armed) commit(P.setNote(current(), S.sel, v)); },
+        gate(v) { if (S.armed) commit(P.setGate(current(), S.sel, v)); },
+        len(v) { if (S.armed) commit(P.setLength(current(), v)); },
         clear() { commit(P.clear(current())); },
         copy() { S.clipboard = current(); emit('warn', `pattern ${S.slot + 1} copied`); },
         paste() { if (S.clipboard) commit(S.clipboard); },
