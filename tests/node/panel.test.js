@@ -211,3 +211,25 @@ test('every mode × transport state paints, also at 1.5× size', () => {
     }
     assert.equal(n, 12);
 });
+
+test('tempo display: drag or scroll sets Live tempo (Shift x10, clamped), Live tempo changes show up', () => {
+    const d = panel();
+    const tempo = [497, 45];
+    d.live.notify('tempo', 120);
+    click(d, tempo);
+    d.ctx.ondrag(tempo[0], tempo[1] - 30, 1);
+    assert.equal(d.live.tempo, 130);
+    release(d, tempo);
+    d.ctx.onwheel(tempo[0], tempo[1], 0, -1, 0, 1, 0, 0, 0);
+    assert.equal(d.live.tempo, 120);
+    d.ctx.onwheel(tempo[0], tempo[1], 0, 1, 0, 0, 0, 0, 0);
+    assert.equal(d.live.tempo, 121);
+    d.live.notify('tempo', 999);
+    d.paint();
+    d.ctx.onwheel(tempo[0], tempo[1], 0, 1, 0, 0, 0, 0, 0);
+    assert.equal(d.live.tempo, 999);
+    d.live.notify('tempo', 87.6);
+    d.paint();
+    assert.equal(d.ctx.encoderValue('tempo'), 88);
+    assert.equal(sent(d).length, 0, 'tempo never goes to the node or the DB-01 directly');
+});

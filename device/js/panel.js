@@ -22,6 +22,8 @@ var DISPLAY_MS = 1500;
 var DRAG_START_PX = 3;
 var PX_PER_SEMITONE = 4;
 var ENCODER_DRAG_PX = 3;    // vertical pixels per encoder unit
+var MIN_TEMPO = 20;         // Live's tempo range
+var MAX_TEMPO = 999;
 var KEY_X = 270;            // first step key
 var KEY_PITCH = 40;
 var KEY_Y = 104;
@@ -89,7 +91,16 @@ function onSong(args) {
 }
 
 function onTempo(args) {
-    if (args[0] === "tempo") state.tempo = Number(args[1]);
+    if (args[0] !== "tempo") return;
+    state.tempo = Number(args[1]);
+    mgraphics.redraw();
+}
+
+// The display doubles as Live's tempo control; the DB-01 follows through Live's MIDI clock (CLK = MID).
+function setTempo(bpm) {
+    if (!song) return;
+    song.set("tempo", bpm);
+    state.tempo = bpm;
 }
 
 function frame() {
@@ -497,6 +508,7 @@ function drawDisplay(t) {
         kind = d.kind;
     }
     sevenSegment(462, 30, 17, 30, str, C.red);
+    if (kind === "tempo") hit("tempo", 455, 24, 84, 44);
     text(displayCaption(kind), 497, 78, 6.5, C.dim, "center");
 }
 
@@ -714,7 +726,7 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
         send("autopc", state.params.autopc ? 0 : 1);
     } else if (h.id === "chdown" || h.id === "chup") {
         send("chan", clamp(state.params.chan + (h.id === "chup" ? 1 : -1), 1, 16));
-    } else if (h.id === "enc-gate" || h.id === "enc-note" || h.id === "mod" || h.id === "bend") {
+    } else if (ENCODERS[h.id]) {
         drag = {id: h.id, y: y, start: encoderValue(h.id)};
     }
     mgraphics.redraw();
@@ -725,11 +737,13 @@ var ENCODERS = {
     "enc-gate": {param: "gate", lo: MIN_GATE, hi: TIE_GATE, step: 1},
     "enc-note": {param: "note", lo: 0, hi: 127, step: 1},
     mod: {param: "mod", lo: 0, hi: 127, step: 1},
-    bend: {param: "bend", lo: -8192, hi: 8191, step: 128}
+    bend: {param: "bend", lo: -8192, hi: 8191, step: 128},
+    tempo: {lo: MIN_TEMPO, hi: MAX_TEMPO, step: 1, set: setTempo}
 };
 
 function encoderValue(id) {
     var e = ENCODERS[id];
+    if (id === "tempo") return Math.round(state.tempo);
     var cell = state.meta.sel >= 0 ? state.cells[state.meta.sel] : null;
     if (id === "enc-gate" && cell) return cell.gate;
     if (id === "enc-note" && cell) return cell.note;
@@ -738,7 +752,9 @@ function encoderValue(id) {
 
 function setEncoder(id, value) {
     var e = ENCODERS[id];
-    send(e.param, clamp(Math.round(value), e.lo, e.hi));
+    var v = clamp(Math.round(value), e.lo, e.hi);
+    if (e.set) e.set(v);
+    else send(e.param, v);
 }
 
 function ondrag(x, y, button, cmd, shift, capslock, option, ctrl) {
