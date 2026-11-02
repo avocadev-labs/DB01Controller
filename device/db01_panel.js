@@ -653,8 +653,58 @@ function drawShell() {
     g.stroke();
 }
 
+// The "DB-01" logotype as printed on the unit: wide squared outline letters, D and B with 45\xb0 chamfered right
+// corners, a long mid-height dash, a square-cornered 0 and a single-stroke 1. Drawn as strokes, since jsui can't rely
+// on a custom font. Points are stroke centrelines in glyph units (cap height = 1); "w" = advance width.
+var LOGO_STROKE = 0.2;
+var LOGO_GAP = 0.38;
+var LOGO_GLYPHS = (function () {
+    var a = LOGO_STROKE / 2, c = 0.27, m = 0.13;
+    return [
+        {w: 1.45, paths: [{closed: true, pts: [[a, a], [1.45 - c, a], [1.45 - a, c], [1.45 - a, 1 - c], [1.45 - c, 1 - a],
+            [a, 1 - a]]}]},
+        {w: 1.45, paths: [{closed: true, pts: [[a, a], [1.45 - c, a], [1.45 - a, c], [1.45 - a, 0.5 - m],
+            [1.45 - m - a, 0.5], [1.45 - a, 0.5 + m], [1.45 - a, 1 - c], [1.45 - c, 1 - a], [a, 1 - a]]},
+            {closed: false, pts: [[a, 0.5], [1.45 - m - a, 0.5]]}]},
+        {w: 1.3, paths: [{closed: false, pts: [[0.05, 0.5], [1.25, 0.5]]}]},
+        {w: 1.1, paths: [{closed: true, pts: [[a, a], [1.1 - a, a], [1.1 - a, 1 - a], [a, 1 - a]]}]},
+        {w: LOGO_STROKE, paths: [{closed: false, pts: [[a, 0], [a, 1]]}]}   // butt caps: full cap height
+    ];
+})();
+
+/**
+ * Draws the DB-01 logotype.
+ * @param x, y   top-left corner (panel units)
+ * @param h      cap height
+ * @param color  stroke colour
+ * @return the drawn width
+ */
+function drawLogo(x, y, h, color) {
+    var g = mgraphics;
+    g.set_line_width(LOGO_STROKE * h);
+    g.set_line_cap("butt");
+    g.set_line_join("miter");
+    setc(color);
+    var cx = x;
+    for (var i = 0; i < LOGO_GLYPHS.length; i++) {
+        var glyph = LOGO_GLYPHS[i];
+        for (var p = 0; p < glyph.paths.length; p++) {
+            var path = glyph.paths[p];
+            for (var k = 0; k < path.pts.length; k++) {
+                var px = cx + path.pts[k][0] * h, py = y + path.pts[k][1] * h;
+                if (k === 0) g.move_to(px, py);
+                else g.line_to(px, py);
+            }
+            if (path.closed) g.close_path();
+            g.stroke();
+        }
+        cx += (glyph.w + LOGO_GAP) * h;
+    }
+    return cx - x - LOGO_GAP * h;
+}
+
 function drawIdentity(t) {
-    text("DB-01", 12, 22, 17, C.white, "left");
+    drawLogo(13, 9, 12, C.white);
     text("BASSLINE  \xb7  ERICA SYNTHS", 12, 31, 5.4, C.dim, "left");
     text("via Avocado MIDI Identity", 160, 22, 5, C.dim, "left");
     for (var k = 0; k < 4; k++) {

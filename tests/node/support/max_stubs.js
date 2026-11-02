@@ -32,6 +32,7 @@ class SvgGraphics {
     set_source(p) { this.source = `url(#${p.id})`; }
     set_line_width(w) { this.lineWidth = w; }
     set_line_cap() {}
+    set_line_join(j) { this.lineJoin = j; }
     select_font_face(f) { this.font = f; }
     set_font_size(s) { this.fontSize = s; }
     text_measure(s) { return [String(s).length * this.fontSize * (this.font.indexOf("Menlo") >= 0 ? 0.6 : 0.56), this.fontSize]; }
@@ -67,7 +68,7 @@ class SvgGraphics {
     }
     fill() { this.emit(`fill="${this.source}"`); this.path = ""; }
     fill_preserve() { this.emit(`fill="${this.source}"`); }
-    stroke() { this.emit(`fill="none" stroke="${this.source}" stroke-width="${this.lineWidth}"`); this.path = ""; }
+    stroke() { this.emit(`fill="none" stroke="${this.source}" stroke-width="${this.lineWidth}" stroke-linejoin="${this.lineJoin || "miter"}"`); this.path = ""; }
     show_text(s) {
         this.calls++;
         const esc = String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
