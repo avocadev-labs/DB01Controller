@@ -24,7 +24,7 @@ function createController(io) {
         slots: Array.from({ length: C.SLOTS }, P.empty), slot: 0, page: 0, follow: true, seq: true, transpose: 0,
         channel: 1, bank: 0, ptn: 0, autopc: false, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
         armed: false, helper: null, live: null, monitor: { last: '', clockBpm: null },
-        pending: [], flushTimer: null, leds: {},
+        pending: [], flushTimer: null, leds: {}, held: null,
     };
     const emit = io.emit;
 
@@ -93,6 +93,21 @@ function createController(io) {
         emit('state', codec.encode(S.slots));
     }
 
+    // A held step key sounds its note (transposed like playback) until it is released; one note at a time.
+    function holdNote() {
+        const n = Math.max(0, Math.min(127, current().steps[S.sel].note + S.transpose));
+        if (n === S.held) return;
+        unholdNote();
+        send(midi.noteOn(S.channel, n));
+        S.held = n;
+    }
+
+    function unholdNote() {
+        if (S.held === null) return;
+        send(midi.noteOff(S.channel, S.held));
+        S.held = null;
+    }
+
     function selectPage(page) {
         S.page = Math.max(0, Math.min(C.PAGES - 1, page | 0));
         drawGrid();
@@ -130,7 +145,7 @@ function createController(io) {
         follow(v) { S.follow = !!v; },
         seq(v) { S.seq = !!v; emit('run', S.seq ? 1 : 0); },
         transpose(v) { S.transpose = Math.max(-24, Math.min(24, v | 0)); writeColl(); },
-        chan(v) { S.channel = Math.max(1, Math.min(16, v | 0)); emit('channel', S.channel); if (S.live && S.live.routed) route(); drawStatus(); },
+        chan(v) { unholdNote(); S.channel = Math.max(1, Math.min(16, v | 0)); emit('channel', S.channel); if (S.live && S.live.routed) route(); drawStatus(); },
         bank(v) { S.bank = Math.max(0, Math.min(C.BANKS - 1, v | 0)); if (S.autopc) sendPattern(); },
         ptn(v) { S.ptn = Math.max(0, Math.min(C.PATTERNS_PER_BANK - 1, v | 0)); if (S.autopc) sendPattern(); },
         autopc(v) { S.autopc = !!v; },
@@ -150,7 +165,9 @@ function createController(io) {
         // step grid (cell index 0..15 on the visible page)
         toggle(k) { S.sel = cell(k); commit(P.toggle(current(), S.sel)); },
         select(k) { S.sel = cell(k); drawGrid(); drawEditors(); },
-        dragnote(k, v) { S.sel = cell(k); commit(P.setNote(current(), S.sel, v)); },
+        dragnote(k, v) { S.sel = cell(k); commit(P.setNote(current(), S.sel, v)); if (S.held !== null) holdNote(); },
+        hold(k) { S.sel = cell(k); drawGrid(); drawEditors(); holdNote(); },
+        unhold() { unholdNote(); },
         draggate(k, v) { S.sel = cell(k); commit(P.setGate(current(), S.sel, v)); },
         // DB-01 messages and transport (explicit presses: allowed once armed)
         sendpc() { sendPattern(); },

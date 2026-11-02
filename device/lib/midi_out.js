@@ -28,7 +28,13 @@ function pitchBend(channel, value) {
     return [0xE0 | ch(channel), v & 0x7F, v >> 7];
 }
 
+/** Note on for a held step key. @param {number} note 0..127 */
+const noteOn = (channel, note) => [0x90 | ch(channel), b7(note), C.VELOCITY];
+
+/** Note off (note on, velocity 0: the form the firmware tests for). @param {number} note 0..127 */
+const noteOff = (channel, note) => [0x90 | ch(channel), b7(note), 0];
+
 /** CC123 All Notes Off: the firmware clears its held-note stack. Bend is re-centred with it. */
 const panic = (channel) => [0xB0 | ch(channel), C.CC_ALL_NOTES_OFF, 0].concat(pitchBend(channel, 0));
 
-module.exports = { patternSelect, modWheel, pitchBend, panic };
+module.exports = { patternSelect, modWheel, pitchBend, panic, noteOn, noteOff };

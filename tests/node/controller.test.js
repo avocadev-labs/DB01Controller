@@ -138,3 +138,18 @@ test('External Instrument after the device: routed, never re-routed, ROUTE expla
     assert.match(r.take('row2').slice(-1)[0][1], /→ External Instrument/);
     assert.match(r.take('row1').slice(-1)[0][1], /any — External Instrument picks it/);
 });
+
+test('a held step key sounds its note (transposed) until release; a note drag moves it; one note at a time', () => {
+    const r = rig();
+    r.c.handle('ready'); r.runTimers();
+    r.c.handle('chan', 2); r.c.handle('transpose', 12);
+    r.c.handle('hold', 3); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0x91, C.DEFAULT_NOTE + 12, C.VELOCITY]);
+    assert.equal(r.c.state.sel, 3, 'holding a key selects its step');
+    r.c.handle('dragnote', 3, 50); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0x91, C.DEFAULT_NOTE + 12, 0, 0x91, 62, C.VELOCITY]);
+    r.c.handle('unhold'); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0x91, 62, 0]);
+    r.c.handle('unhold'); r.c.handle('dragnote', 3, 40); r.runTimers();
+    assert.equal(r.sent().length, 3, 'nothing sounds once released');
+});

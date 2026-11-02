@@ -714,17 +714,19 @@ function pressStepKey(k) {
 
 // An empty step turns on at the press, so letting go can never take it away again. A lit step is selected by its
 // first click (the encoders then edit it) and removed by a click once it is already selected. Dragging only edits.
+// The step's note sounds on the DB-01 from press to release, following a note drag.
 function pressKey(k, y, gateMode) {
     var cell = state.cells[k];
     var added = !cell.on;
     if (added) toNode("toggle", k);
+    toNode("hold", k);
     drag = {id: "key", k: k, y: y, note: cell.note, gate: cell.gate, gateMode: gateMode, moved: false, last: null,
         added: added, wasSelected: state.meta.sel === k};
 }
 
 function releaseKey(d) {
-    if (d.added) return;
-    toNode(d.wasSelected ? "toggle" : "select", d.k);
+    if (d.added || !d.wasSelected) return;
+    toNode("toggle", d.k);
 }
 
 function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
@@ -796,6 +798,7 @@ function ondrag(x, y, button, cmd, shift, capslock, option, ctrl) {
         return;
     }
     if (!button) {
+        toNode("unhold");
         if (!drag.moved) releaseKey(drag);
         drag = null;
         return;

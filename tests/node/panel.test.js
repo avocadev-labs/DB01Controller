@@ -108,9 +108,9 @@ test('init observes Live\'s transport and tempo', () => {
 test('step keys keep the grid gestures: click toggles, drag = note, cmd-drag = gate, alt-click selects', () => {
     const d = panel();
     click(d, key(5));
-    assert.deepEqual(sent(d).pop(), ['node', 'toggle', 5], 'an empty step turns on at the press');
+    assert.deepEqual(sent(d), [['node', 'toggle', 5], ['node', 'hold', 5]], 'an empty step turns on and sounds at the press');
     release(d, key(5));
-    assert.equal(sent(d).length, 1, 'and releasing does not take it away');
+    assert.deepEqual(sent(d).slice(2), [['node', 'unhold']], 'releasing only ends the note');
     click(d, key(1)); d.ctx.ondrag(key(1)[0], key(1)[1] - 8, 1);
     assert.deepEqual(sent(d).pop(), ['node', 'dragnote', 1, 39]);
     click(d, key(2), { cmd: true }); d.ctx.ondrag(key(2)[0], key(2)[1] - 10, 1);
@@ -122,13 +122,14 @@ test('step keys keep the grid gestures: click toggles, drag = note, cmd-drag = g
 test('a lit step: first click selects it, a click on the selected step removes it, a drag never removes', () => {
     const d = panel();
     click(d, key(4)); release(d, key(4));
-    assert.deepEqual(sent(d), [['node', 'select', 4]]);
+    assert.deepEqual(sent(d), [['node', 'hold', 4], ['node', 'unhold']], 'held = sounds and selects');
     d.msg('view', 0, 32, 4, -1, 0);
+    d.out.length = 0;
     click(d, key(4)); release(d, key(4));
-    assert.deepEqual(sent(d).pop(), ['node', 'toggle', 4]);
+    assert.deepEqual(sent(d), [['node', 'hold', 4], ['node', 'unhold'], ['node', 'toggle', 4]]);
     d.out.length = 0;
     click(d, key(8)); d.ctx.ondrag(key(8)[0], key(8)[1] - 8, 1); release(d, key(8));
-    assert.deepEqual(sent(d), [['node', 'dragnote', 8, 46]]);
+    assert.deepEqual(sent(d), [['node', 'hold', 8], ['node', 'dragnote', 8, 46], ['node', 'unhold']]);
 });
 
 test('SHIFT + BANK, then a step key picks bank C; SHIFT + CLEAR clears', () => {

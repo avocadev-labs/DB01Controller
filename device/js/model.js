@@ -35,7 +35,7 @@ var SHIFT_KEYS = [
     {label: "PATTERN", kind: "mode", mode: "ptn"}
 ];
 // Every node selector the panel sends (the patcher test checks each has a controller handler).
-var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "left", "right", "octdown", "octup", "clear", "copy",
+var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "left", "right", "octdown", "octup", "clear", "copy",
     "paste", "panic", "sendpc", "route"];
 
 function clamp(v, lo, hi) {
