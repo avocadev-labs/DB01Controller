@@ -295,6 +295,38 @@ test('every mode × transport state paints, also at 1.5× size', () => {
     assert.equal(n, 12);
 });
 
+test('redraw diet: nothing repaints while idle; changes, beats and blinks do; the poll slows down when idle', () => {
+    const d = panel();
+    d.frame(); d.frame();
+    const idle = d.g.redraws;
+    d.frame(); d.frame(); d.frame();
+    assert.equal(d.g.redraws, idle, 'no repaint without a change');
+    assert.equal(d.tasks[0].interval, d.ctx.IDLE_MS, 'idle: Live is polled slowly');
+    d.msg('param', 'ptn', 3);
+    assert.equal(d.g.redraws, idle + 1, 'a state change repaints at once');
+    assert.equal(d.tasks[0].interval, d.ctx.FRAME_MS, 'and polls fast again');
+    d.live.notify('is_playing', 1);
+    d.msg('view', 0, 32, 2, 5, 0);
+    d.frame();
+    const playing = d.g.redraws;
+    d.frame();
+    assert.equal(d.g.redraws, playing, 'playing, same beat, same blink phase: no repaint');
+});
+
+test('redraw diet: the static shell is drawn once (2x) and reused; hit rects rebuild only after a change', () => {
+    const d = panel();
+    assert.equal(d.images.length, 1);
+    assert.equal(d.images[0].size[0], 2 * d.ctx.VW, 'the shell image is 2x for Retina');
+    assert.match(d.paint().svg(), /ROUTE/, 'static legends come from the shell image');
+    const hits = d.ctx.hits;
+    d.paint();
+    assert.equal(d.ctx.hits, hits, 'an animation-only repaint keeps the hit rects');
+    d.msg('param', 'bank', 1);
+    d.paint();
+    assert.notEqual(d.ctx.hits, hits, 'a change rebuilds them');
+    assert.equal(d.images.length, 1, 'the shell is not redrawn for a change');
+});
+
 test('tempo display: drag or scroll sets Live tempo (Shift x10, clamped), Live tempo changes show up', () => {
     const d = panel();
     const tempo = [497, 45];

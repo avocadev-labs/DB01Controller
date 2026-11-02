@@ -44,3 +44,9 @@
   facts (node `link`, ignored when older than 5 s or when an External Instrument bypasses Identity) with the DB-01's
   interface offline = "NO DOREMiDi"; no "DB-01" port but a SYNTRX II / D-THING one = "CABLE ON …" (Identity's ports
   outlive the cable, so a peer port next to a DB-01 port proves nothing). Anything else, or nothing known, = connected.
+- **Redraw on change only.** The panel used to repaint everything 30 times a second. Now every message that changes
+  what is drawn calls `invalidate()` (repaint + rebuild the hit rects), and the 33 ms task only polls Live's song
+  time and repaints when a time-driven thing changes (`frameKey`: blink phase, bar.beat, display/LED timeouts, the
+  link check) or while a short animation runs (pending pulse, key press, LED fade). With nothing moving it slows to
+  250 ms and paints nothing. The never-changing layer (case, wordmarks, printed legends, triggers, knob scales) is
+  drawn once into an offscreen image at 2x (sharp on Retina) and blitted; it is redrawn only when the box is scaled.

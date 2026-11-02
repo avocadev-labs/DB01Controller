@@ -368,7 +368,10 @@ mgraphics.autofill = 0;
 
 var VW = 1130;          // design size; the drawing scales to the box
 var VH = 169;
-var FRAME_MS = 33;
+var FRAME_MS = 33;          // poll + animation rate while something moves (playing, pulses, presses)
+var IDLE_MS = 250;          // poll rate while nothing moves; nothing is painted then
+var BLINK_MS = 400;
+var SHELL_DENSITY = 2;      // shell image pixels per panel unit at scale 1 (Retina)
 var PRESS_MS = 140;
 var FLASH_MS = 160;
 var DISPLAY_MS = 1500;
@@ -426,6 +429,13 @@ for (var c0 = 0; c0 < STEP_KEYS; c0++) state.cells.push({on: 0, note: 48, gate: 
 var transport = createTransport();
 var song = null;
 var hits = [];
+var hitsDirty = true;
+var collecting = false;     // hit() records only during a paint that rebuilds the hit rects
+var G = mgraphics;          // where the drawing helpers draw: the jsui, or the offscreen shell while it is built
+var shellPass = false;      // true while the static layer is drawn into the shell image
+var shell = {image: null, density: 0};       // hit rects are rebuilt by the next paint only after a change (or a resize)
+var frameTask = null;
+var lastFrameKey = "";
 var drag = null;
 var geom = {scale: 1, ox: 0, oy: 0};   // panel scale and offset inside the box
 
@@ -455,21 +465,49 @@ function bang() {
     song.property = "is_playing";
     var tempoApi = new LiveAPI(onTempo, "live_set");
     tempoApi.property = "tempo";
-    var frameTask = new Task(frame, this);
+    frameTask = new Task(frame, this);
     frameTask.interval = FRAME_MS;
     frameTask.repeat();
+}
+
+/** Something drawn changed: repaint, rebuild the hit rects with it, and poll fast until things settle. */
+function invalidate() {
+    hitsDirty = true;
+    mgraphics.redraw();
+    if (frameTask && frameTask.interval !== FRAME_MS) frameTask.interval = FRAME_MS;
+}
+
+/**
+ * Time-driven changes only: what a repaint would look different for without any message arriving (lamp blink,
+ * bar.beat, display/LED timeouts, the link check). Equal keys = nothing to repaint.
+ */
+function frameKey(t) {
+    var l = lamps(transport);
+    var s = transportState(transport);
+    var blinks = s === "paused" || (s === "playing" && state.meta.pos >= 0);
+    return [s, l.play, l.stop, transport.warning, confirmation(transport, t).text, blinks ? Math.floor(t / BLINK_MS) % 2 : "",
+        t - state.display.at < DISPLAY_MS, state.realignAt, transport.ret.clockBpm > 0, linkStatus(state.link, t).reason,
+        animating(t)].join("|");
+}
+
+/** Continuous animations (pending pulse, key press, LED flash fade): these need every frame while they last. */
+function animating(t) {
+    if (transport.pending) return true;
+    if (t - state.outAt < FLASH_MS || t - state.inAt < FLASH_MS) return true;
+    for (var id in state.pressAt) if (t - state.pressAt[id] < PRESS_MS) return true;
+    return false;
 }
 
 function onSong(args) {
     if (args[0] !== "is_playing") return;
     observeTransport(transport, args[1] === 1, transport.songTime);
-    mgraphics.redraw();
+    invalidate();
 }
 
 function onTempo(args) {
     if (args[0] !== "tempo") return;
     state.tempo = Number(args[1]);
-    mgraphics.redraw();
+    invalidate();
 }
 
 // The display doubles as Live's tempo control; the DB-01 follows through Live's MIDI clock (CLK = MID).
@@ -487,7 +525,7 @@ function shiftkey(on) {
     state.shiftHeld = !!on;
     if (on && !state.mode) state.mode = "shift";
     else if (!on && state.mode === "shift") state.mode = "";
-    mgraphics.redraw();
+    invalidate();
 }
 
 /**
@@ -504,13 +542,13 @@ function keydown(code) {
         toNode(code === KEY_LEFT ? "left" : "right");
         state.pressAt[code === KEY_LEFT ? "barleft" : "barright"] = now();
     }
-    mgraphics.redraw();
+    invalidate();
 }
 
 /** A key released while the device has focus (patcher [keyup]): ends a keyboard-mode note. */
 function keyup(code) {
     if (state.mode === "keys") keyboardKey(code, false);
-    mgraphics.redraw();
+    invalidate();
 }
 
 // Keyboard mode, like the DB-01's SHIFT + PLAY: the computer keyboard (Live's layout) and the step keys as a
@@ -556,15 +594,24 @@ function frame() {
         observeTransport(transport, transport.playing, beat);
         checkRealign(beat);
     }
-    expireTransport(transport, now());
-    mgraphics.redraw();
+    var t = now();
+    expireTransport(transport, t);
+    var key = frameKey(t);
+    if (key !== lastFrameKey) {
+        lastFrameKey = key;
+        invalidate();
+    } else if (animating(t)) {
+        mgraphics.redraw();
+    } else if (!transport.playing && state.realignAt === null) {
+        frameTask.interval = IDLE_MS;   // nothing moves: poll Live slowly, paint nothing
+    }
 }
 
 // node -> grid
 function steps() {
     var a = arrayfromargs(arguments);
     for (var k = 0; k < STEP_KEYS && k * 3 + 2 < a.length; k++) state.cells[k] = {on: a[k * 3], note: a[k * 3 + 1], gate: a[k * 3 + 2]};
-    mgraphics.redraw();
+    invalidate();
 }
 
 function anything() {
@@ -587,7 +634,7 @@ function anything() {
     } else if (/^set_(note|gate|len|page)$/.test(sel)) {
         state.params[sel === "set_page" ? "page" : sel.slice(4)] = a[0];
     }
-    mgraphics.redraw();
+    invalidate();
 }
 
 /**
@@ -598,6 +645,7 @@ function ret(kind, value) {
     observeReturn(transport, kind, value, now());
     state.inAt = now();
     if (!(kind === "clock" && value <= 0)) state.link.heardAt = now();
+    invalidate();
 }
 
 /** midiinfo's output device list, one "clear" / "append <name>" message at a time. */
@@ -609,6 +657,7 @@ function outport(cmd) {
 /** The device scan is complete: midiinfo runs synchronously, so every name has arrived. */
 function portsdone() {
     state.link.ports = state.link.scanning;
+    invalidate();
 }
 
 /**
@@ -617,6 +666,7 @@ function portsdone() {
  */
 function link(identity, assigned, online) {
     state.link.helper = {identity: identity === 1, assigned: assigned === 1, online: online === 1, at: now()};
+    invalidate();
 }
 
 var PARAM_DISPLAY = {
@@ -639,13 +689,13 @@ function param(name, value) {
         var d = PARAM_DISPLAY[name](value);
         show(d[0], d[1]);
     }
-    mgraphics.redraw();
+    invalidate();
 }
 
 // ================================================================== drawing helpers
 
 function setc(c, alpha) {
-    mgraphics.set_source_rgba(c[0], c[1], c[2], (c[3] === undefined ? 1 : c[3]) * (alpha === undefined ? 1 : alpha));
+    G.set_source_rgba(c[0], c[1], c[2], (c[3] === undefined ? 1 : c[3]) * (alpha === undefined ? 1 : alpha));
 }
 
 function mix(a, b, k) {
@@ -657,28 +707,28 @@ function gradient(p, stops) {
         var c = stops[i][1];
         p.add_color_stop_rgba(stops[i][0], c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]);
     }
-    mgraphics.set_source(p);
+    G.set_source(p);
 }
 
 function linear(x1, y1, x2, y2, stops) {
-    gradient(mgraphics.pattern_create_linear(x1, y1, x2, y2), stops);
+    gradient(G.pattern_create_linear(x1, y1, x2, y2), stops);
 }
 
 function radial(cx, cy, r0, r1, stops) {
-    gradient(mgraphics.pattern_create_radial(cx, cy, r0, cx, cy, r1), stops);
+    gradient(G.pattern_create_radial(cx, cy, r0, cx, cy, r1), stops);
 }
 
 function roundRect(x, y, w, h, r) {
-    mgraphics.rectangle_rounded(x, y, w, h, r * 2, r * 2);
+    G.rectangle_rounded(x, y, w, h, r * 2, r * 2);
 }
 
 function circle(cx, cy, r) {
-    mgraphics.ellipse(cx - r, cy - r, r * 2, r * 2);
+    G.ellipse(cx - r, cy - r, r * 2, r * 2);
 }
 
 /** Draws one label; a label wider than maxW (optional) is set smaller so it never runs into its neighbour. */
 function text(str, x, y, size, color, align, font, maxW) {
-    var g = mgraphics;
+    var g = G;
     g.select_font_face(font || "Arial Bold");
     g.set_font_size(size + FONT_BUMP);
     var w = g.text_measure(str)[0];
@@ -696,7 +746,7 @@ function glow(cx, cy, r, color, strength) {
     radial(cx, cy, 0, r, [[0, [color[0], color[1], color[2], 0.55 * strength]],
         [0.45, [color[0], color[1], color[2], 0.2 * strength]], [1, [color[0], color[1], color[2], 0]]]);
     circle(cx, cy, r);
-    mgraphics.fill();
+    G.fill();
 }
 
 function led(cx, cy, r, color, on) {
@@ -704,11 +754,11 @@ function led(cx, cy, r, color, on) {
     radial(cx - r * 0.3, cy - r * 0.3, 0, r * 1.4, [[0, on > 0 ? mix(color, C.white, 0.5) : [0.2, 0.2, 0.22, 1]],
         [1, on > 0 ? mix(color, [0, 0, 0, 1], 1 - on * 0.85) : [0.06, 0.06, 0.07, 1]]]);
     circle(cx, cy, r);
-    mgraphics.fill();
+    G.fill();
 }
 
 function hit(id, x, y, w, h, arg) {
-    hits.push({id: id, x: x, y: y, w: w, h: h, arg: arg});
+    if (collecting) hits.push({id: id, x: x, y: y, w: w, h: h, arg: arg});
 }
 
 function pressed(id, t) {
@@ -717,7 +767,12 @@ function pressed(id, t) {
 
 // A small round grey key like the DB-01's SHIFT/PLAY/STOP/REC/BAR keys; lit = how strongly its lamp glows.
 function roundKey(id, cx, cy, symbol, label, lit, color, t) {
-    var g = mgraphics;
+    var g = G;
+    if (shellPass) {   // the printed legend under the key never changes
+        if (symbol) drawSymbol(symbol, cx, cy + 15.5);
+        if (label) text(label, cx, cy + (symbol ? 25 : 17), 6.5, C.legend, "center");
+        return;
+    }
     var press = pressed(id, t) ? 1 : 0;
     if (lit > 0) glow(cx, cy, 15, color, lit);
     setc([0, 0, 0, 0.6]);
@@ -728,14 +783,12 @@ function roundKey(id, cx, cy, symbol, label, lit, color, t) {
     radial(cx - 2, cy - 2.5 + press, 0.5, 10, [[0, top], [1, bottom]]);
     circle(cx, cy + press, 7 - press * 0.4);
     g.fill();
-    if (symbol) drawSymbol(symbol, cx, cy + 15.5);
-    if (label) text(label, cx, cy + (symbol ? 25 : 17), 6.5, C.legend, "center");
     hit(id, cx - 10, cy - 10, 20, 20);
 }
 
 // Panel legends drawn as shapes (the DB-01 prints \u25b7 \u25a1 \u25cb and \u25c2 \u25b8 under its keys).
 function drawSymbol(symbol, cx, cy) {
-    var g = mgraphics;
+    var g = G;
     setc(C.legend);
     g.set_line_width(0.9);
     if (symbol === "play" || symbol === "cont") {
@@ -769,7 +822,13 @@ function drawSymbol(symbol, cx, cy) {
 
 // A glossy black dome knob with a white pointer and a printed tick scale, like the DB-01's.
 function dome(id, cx, cy, r, value01, label, sub, t) {
-    var g = mgraphics;
+    var g = G;
+    if (!shellPass) {
+        domeKnob(cx, cy, r, value01);
+        if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center", null, DOME_LABEL_W);
+        hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
+        return;
+    }
     setc(C.faint);
     for (var i = 0; i <= 10; i++) {
         var a = (0.75 + 1.5 * i / 10) * Math.PI;
@@ -778,6 +837,11 @@ function dome(id, cx, cy, r, value01, label, sub, t) {
         g.line_to(cx + Math.cos(a) * (r + (i % 5 === 0 ? 5.5 : 4.5)), cy + Math.sin(a) * (r + (i % 5 === 0 ? 5.5 : 4.5)));
         g.stroke();
     }
+    text(label, cx, cy + r + 14, 7, C.legend, "center", null, DOME_LABEL_W);
+}
+
+function domeKnob(cx, cy, r, value01) {
+    var g = G;
     setc([0, 0, 0, 0.7]);
     circle(cx, cy + 2, r);
     g.fill();
@@ -795,14 +859,11 @@ function dome(id, cx, cy, r, value01, label, sub, t) {
     g.move_to(cx + Math.cos(a0) * r * 0.35, cy + Math.sin(a0) * r * 0.35);
     g.line_to(cx + Math.cos(a0) * (r - 2), cy + Math.sin(a0) * (r - 2));
     g.stroke();
-    text(label, cx, cy + r + 14, 7, C.legend, "center", null, DOME_LABEL_W);
-    if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center", null, DOME_LABEL_W);
-    hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
 }
 
 // One 7-segment digit cell (segments a-g + decimal point).
 function segmentDigit(x, y, w, h, cell, color) {
-    var g = mgraphics;
+    var g = G;
     var t = Math.max(2, w * 0.17), m = h / 2;
     var bars = {
         a: [x + t, y, w - 2 * t, t], d: [x + t, y + h - t, w - 2 * t, t], g: [x + t, y + m - t / 2, w - 2 * t, t],
@@ -830,14 +891,15 @@ function sevenSegment(x, y, cw, ch, str, color) {
     var cells = segmentCells(str);
     setc([0.02, 0, 0, 1]);
     roundRect(x - 6, y - 5, cells.length * (cw + cw * 0.45) + 8, ch + 10, 3);
-    mgraphics.fill();
+    G.fill();
     for (var i = 0; i < cells.length; i++) segmentDigit(x + i * (cw + cw * 0.45), y, cw, ch, cells[i], color);
 }
 
 // ================================================================== sections
 
 function drawShell() {
-    var g = mgraphics;
+    if (!shellPass) return;
+    var g = G;
     linear(0, 0, 0, VH, [[0, C.shellTop], [1, C.shellBottom]]);
     roundRect(0.5, 0.5, VW - 1, VH - 1, 6);
     g.fill();
@@ -900,7 +962,7 @@ function glyphWidth(ch, wide) {
  * @return the drawn width
  */
 function drawWordmark(word, x, y, h, color, wide, align) {
-    var g = mgraphics, i, total = 0;
+    var g = G, i, total = 0;
     for (i = 0; i < word.length; i++) total += (glyphWidth(word.charAt(i), wide) + (i ? WORDMARK_GAP : 0)) * h;
     var cx = align === "center" ? x - total / 2 : x;
     g.set_line_width(WORDMARK_STROKE * h);
@@ -924,8 +986,16 @@ function drawWordmark(word, x, y, h, color, wide, align) {
 }
 
 function drawIdentity(t) {
-    drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
-    text("BASSLINE  \xb7  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
+    roundKey("chdown", 34, 116, "left", "", 0, C.amber, t);
+    roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
+    roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
+    if (shellPass) {
+        drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
+        text("BASSLINE  \xb7  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
+        text("CH", 12, 119, 7, C.dim, "left");
+        text("DRAG \u2195 NOTE \xb7 CMD-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
+        return;
+    }
     for (var k = 0; k < 4; k++) {
         var y = 46 + k * 13;
         led(15, y - 2, 2.4, state.dots[k], 0.9);
@@ -934,13 +1004,7 @@ function drawIdentity(t) {
     }
     if (state.warn) text(state.warn.length > 56 ? state.warn.slice(0, 55) + "\u2026" : state.warn, 12, 101, 6.5,
         C.amber, "left");
-    // channel + ROUTE
-    text("CH", 12, 119, 7, C.dim, "left");
-    roundKey("chdown", 34, 116, "left", "", 0, C.amber, t);
     text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
-    roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
-    roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
-    text("DRAG \u2195 NOTE \xb7 CMD-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
 }
 
 // The jack legends along the top edge. The arrows are the DB-01's own: \u25bc into it, \u25b2 out of it.
@@ -952,14 +1016,15 @@ function drawLegends(t) {
     ];
     for (var i = 0; i < items.length; i++) {
         var x = 282 + i * 92;
-        led(x, 9, 2.2, items[i][1], items[i][2]);
-        text(items[i][0], x + 6, 12, 6.5, C.legend, "left");
+        if (shellPass) text(items[i][0], x + 6, 12, 6.5, C.legend, "left");
+        else led(x, 9, 2.2, items[i][1], items[i][2]);
     }
-    drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
+    if (shellPass) drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
     drawSyncKeys(t);
 }
 
 function drawTransportText(t) {
+    if (shellPass) return;
     var l = lamps(transport);
     var s = transportState(transport);
     var word = l.play === "pending" ? (transport.pending.cmd === "stop" ? "STOPPING" : "STARTING")
@@ -975,6 +1040,7 @@ function drawTransportText(t) {
 }
 
 function drawDisplay(t) {
+    if (shellPass) return;
     var d = state.display;
     var kind = "tempo", str = tempoDisplay(state.tempo);
     if (state.mode === "keys" && t - d.at < DISPLAY_MS) {
@@ -1001,6 +1067,7 @@ function drawEncoders(t) {
 }
 
 function drawStepInfo() {
+    if (shellPass) return;
     var x = 672;
     text(state.info || "STEP --", x, 40, 7.5, C.white, "left");
     var p = state.params;
@@ -1020,14 +1087,22 @@ function keyCenter(k) {
 
 function drawKeyRow(t) {
     var l = lamps(transport);
-    var blink = (Math.floor(t / 400) % 2) ? 1 : 0.25;
+    var blink = (Math.floor(t / BLINK_MS) % 2) ? 1 : 0.25;
     roundKey("shift", keyCenter(0), 90, "shift", "", state.mode ? 1 : 0, C.amber, t);
     roundKey("play", keyCenter(1), 90, "play", "", l.play === "red" ? 1 : l.play === "blink" ? blink * 0.8
         : l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.play === "pending" ? C.amber : C.coral, t);
     roundKey("stop", keyCenter(2), 90, "stop", "", l.stop === "red" ? 1 : l.stop === "dim" ? 0.35
         : l.stop === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.stop === "pending" ? C.amber : C.coral, t);
     roundKey("cont", keyCenter(3), 90, "cont", "", 0, C.red, t);
+    roundKey("barleft", keyCenter(12), 90, "left", "", 0, C.red, t);
+    roundKey("barright", keyCenter(13), 90, "right", "", 0, C.red, t);
+    roundKey("octdown", keyCenter(14), 90, "", "-1 OCT", 0, C.red, t);
+    roundKey("octup", keyCenter(15), 90, "", "+1 OCT", 0, C.red, t);
     // bar LEDs: the page shown (lit) and the bar playing (blinks, like the DB-01's BAR keys)
+    if (shellPass) {
+        text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 108, 6.5, C.legend, "center");
+        return;
+    }
     var playingPage = state.meta.pos >= 0 ? Math.floor((state.meta.first + state.meta.pos) / STEP_KEYS) : -1;
     var pages = Math.ceil(state.meta.length / STEP_KEYS);
     for (var p = 0; p < PAGES; p++) {
@@ -1037,15 +1112,21 @@ function drawKeyRow(t) {
         text(String(p + 1), x, 98, 6.5, p < pages ? C.legend : C.faint, "center");
         hit("bar", x - 9, 80, 18, 20, p);
     }
-    roundKey("barleft", keyCenter(12), 90, "left", "", 0, C.red, t);
-    roundKey("barright", keyCenter(13), 90, "right", "", 0, C.red, t);
-    text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 108, 6.5, C.legend, "center");
-    roundKey("octdown", keyCenter(14), 90, "", "-1 OCT", 0, C.red, t);
-    roundKey("octup", keyCenter(15), 90, "", "+1 OCT", 0, C.red, t);
+}
+
+// The trigger itself: beat keys (1, 5, 9, 13) solid white, the rest black with a thin white outline.
+function drawTrigger(bx, by, beat) {
+    setc(beat ? C.white : C.black);
+    roundRect(bx, by, BEZEL, BEZEL, 2);
+    G.fill();
+    setc(beat ? [0, 0, 0, 0.35] : C.white);
+    roundRect(bx + 0.4, by + 0.4, BEZEL - 0.8, BEZEL - 0.8, 2);
+    G.set_line_width(0.8);
+    G.stroke();
 }
 
 function drawStepKeys(t) {
-    var g = mgraphics;
+    var g = G;
     var lights = state.mode ? modeLights(state.mode, displayView()) : null;
     for (var k = 0; k < STEP_KEYS; k++) {
         var cx = keyCenter(k), bx = cx - BEZEL / 2, by = KEY_Y + 6;
@@ -1056,16 +1137,12 @@ function drawStepKeys(t) {
         var press = pressed("key" + k, t) ? 1 : 0;
         // like the DB-01: active steps half-dimmed, the playhead fully lit
         var heat = lights ? lights[k] : playing ? (cell.on ? 1 : 0.55) : cell.on && inLen ? 0.42 : 0;
-        // the trigger itself: beat keys (1, 5, 9, 13) solid white, the rest black with a thin white outline; what is
-        // on or playing is shown by the cap and glow on top, never by the trigger
+        // what is on or playing is shown by the cap and glow on top of the (static) trigger, never by the trigger
         var beat = k % BEAT_KEYS === 0;
-        setc(beat ? C.white : C.black);
-        roundRect(bx, by, BEZEL, BEZEL, 2);
-        g.fill();
-        setc(beat ? [0, 0, 0, 0.35] : C.white);
-        roundRect(bx + 0.4, by + 0.4, BEZEL - 0.8, BEZEL - 0.8, 2);
-        g.set_line_width(0.8);
-        g.stroke();
+        if (shellPass) {
+            drawTrigger(bx, by, beat);
+            continue;
+        }
         if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.coralGlow, heat * 0.8);
         var r = 11.5 - press * 0.6;
         var hot = mix(C.coral, C.white, 0.55);
@@ -1101,15 +1178,18 @@ function drawStepKeys(t) {
 
 function drawRight(t) {
     var p = state.params;
-    text("DB-01 PATTERN", 926, 22, 7.5, C.legend, "left");
-    sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
-    hit("ptnseg", 926, 26, 66, 34);
-    drawBankButtons(t);
     roundKey("sendpc", 1004, 44, "", "SEND", 0, C.red, t);
     roundKey("autopc", 1034, 44, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
     roundKey("panic", 1064, 44, "", "PANIC", 0, C.red, t);
     dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1 \xb7 " + Math.round(p.mod), t);
     dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
+    if (shellPass) {
+        text("DB-01 PATTERN", 926, 22, 7.5, C.legend, "left");
+        return;
+    }
+    sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
+    hit("ptnseg", 926, 26, 66, 34);
+    drawBankButtons(t);
 }
 
 // Bank A\u2013H as buttons under the pattern display; the current bank is lit.
@@ -1122,11 +1202,12 @@ function drawBankButtons(t) {
 
 /** A small square-cornered key with its label inside: lit = filled in `color` with a glow. */
 function rectKey(id, x, y, w, h, label, lit, color, t, arg) {
+    if (shellPass) return;
     var press = pressed(arg === undefined ? id : id + arg, t) ? 1 : 0;
     if (lit) glow(x + w / 2, y + h / 2, 12, color, 0.5);
     setc(lit ? color : press ? C.grey : C.faint);
     roundRect(x, y, w, h, 2);
-    mgraphics.fill();
+    G.fill();
     text(label, x + w / 2, y + h - 3, 6, lit ? C.white : C.legend, "center", null, w - 4);
     hit(id, x, y, w, h, arg);
 }
@@ -1166,13 +1247,26 @@ function paint() {
     var g = mgraphics;
     var t = now();
     var size = g.size;
-    geom.scale = Math.min(size[0] / VW, size[1] / VH);
-    geom.ox = (size[0] - VW * geom.scale) / 2;
-    geom.oy = (size[1] - VH * geom.scale) / 2;
-    hits = [];
+    var scale = Math.min(size[0] / VW, size[1] / VH);
+    if (scale !== geom.scale) hitsDirty = true;   // resized
+    geom = {scale: scale, ox: (size[0] - VW * scale) / 2, oy: (size[1] - VH * scale) / 2};
+    var density = SHELL_DENSITY * Math.max(1, scale);
+    if (!shell.image || shell.density !== density) buildShell(density);
+    collecting = hitsDirty;
+    if (collecting) hits = [];
     g.save();
     g.translate(geom.ox, geom.oy);
-    g.scale(geom.scale, geom.scale);
+    g.scale(scale, scale);
+    blitShell();
+    drawSections(t);
+    drawLink(linkStatus(state.link, t));
+    g.restore();
+    collecting = false;
+    hitsDirty = false;
+}
+
+/** Every section, once per layer: the shell pass draws only what never changes, the live pass everything else. */
+function drawSections(t) {
     drawShell();
     drawIdentity(t);
     drawLegends(t);
@@ -1183,14 +1277,43 @@ function paint() {
     drawKeyRow(t);
     drawStepKeys(t);
     drawRight(t);
-    drawLink(linkStatus(state.link, t));
+}
+
+/**
+ * Draws the static layer once into an offscreen image, `density` pixels per panel unit (2x and up, so it stays sharp
+ * on Retina, where a 1x cached image would blur).
+ */
+function buildShell(density) {
+    var mg = new MGraphics(Math.ceil(VW * density), Math.ceil(VH * density));
+    mg.relative_coords = 0;
+    mg.autofill = 0;
+    mg.scale(density, density);
+    G = mg;
+    shellPass = true;
+    try {
+        drawSections(now());
+    } finally {
+        G = mgraphics;
+        shellPass = false;
+    }
+    shell = {image: new Image(mg), density: density};
+}
+
+function blitShell() {
+    var g = mgraphics;
+    var size = shell.image.size;
+    g.save();
+    g.scale(1 / shell.density, 1 / shell.density);
+    g.rectangle(0, 0, size[0], size[1]);
+    g.set_source(g.pattern_create_for_surface(shell.image));
+    g.fill();
     g.restore();
 }
 
 /** Not connected: grey wash over the whole face (controls stay live) and a small cause label on the wordmark. */
 function drawLink(status) {
     if (status.connected) return;
-    var g = mgraphics;
+    var g = G;
     setc(C.grey, LINK_DIM);
     g.rectangle(0, 0, VW, VH);
     g.fill();
@@ -1309,7 +1432,7 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
     } else if (ENCODERS[h.id]) {
         drag = {id: h.id, y: y, start: encoderValue(h.id)};
     }
-    mgraphics.redraw();
+    invalidate();
 }
 onclick.local = 1;
 
@@ -1384,12 +1507,12 @@ function onwheel(x, y, wheelX, wheelY, cmd, shift, capslock, option, ctrl) {
         if (cmd) toNode("draggate", h.arg, clamp(cell.gate + dir * 5, MIN_GATE, TIE_GATE));
         else toNode("dragnote", h.arg, clamp(cell.note + dir, 0, 127));
     }
-    mgraphics.redraw();
+    invalidate();
 }
 onwheel.local = 1;
 
 function onresize() {
-    mgraphics.redraw();
+    invalidate();
 }
 onresize.local = 1;
 

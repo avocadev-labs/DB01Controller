@@ -8,8 +8,11 @@ function rgba(c) {
     return `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3].toFixed(3)})`;
 }
 
+let surfaces = 0;   // unique gradient ids across the jsui and its offscreen images
+
 class SvgGraphics {
     constructor(w, h) {
+        this.prefix = `s${surfaces++}`;
         this.size = [w, h];
         this.out = [];
         this.defs = [];
@@ -28,8 +31,9 @@ class SvgGraphics {
     restore() { this.transform = this.stack.pop() || ""; }
     translate(x, y) { this.transform += ` translate(${x} ${y})`; }
     scale(x, y) { this.transform += ` scale(${x} ${y})`; }
-    set_source_rgba(r, g, b, a) { this.check([r, g, b, a]); this.source = rgba([r, g, b, a]); }
-    set_source(p) { this.source = `url(#${p.id})`; }
+    set_source_rgba(r, g, b, a) { this.check([r, g, b, a]); this.source = rgba([r, g, b, a]); this.surface = null; }
+    set_source(p) { if (p.surface) { this.surface = p.surface; return; } this.surface = null; this.source = `url(#${p.id})`; }
+    pattern_create_for_surface(image) { return {surface: image}; }
     set_line_width(w) { this.lineWidth = w; }
     set_line_cap() {}
     set_line_join(j) { this.lineJoin = j; }
@@ -54,7 +58,7 @@ class SvgGraphics {
     pattern_create_linear(x1, y1, x2, y2) { return this.gradient(`<linearGradient gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`, "linearGradient"); }
     pattern_create_radial(cx, cy, r0, cx1, cy1, r1) { return this.gradient(`<radialGradient gradientUnits="userSpaceOnUse" cx="${cx1}" cy="${cy1}" r="${r1}" fx="${cx}" fy="${cy}"`, "radialGradient"); }
     gradient(open, tag) {
-        const id = `g${this.defs.length}`;
+        const id = `${this.prefix}g${this.defs.length}`;
         const stops = [];
         const self = this;
         const def = {id, stops};
@@ -66,7 +70,17 @@ class SvgGraphics {
         this.calls++;
         this.out.push(`<path d="${this.path}" transform="${this.transform}" ${attrs}/>`);
     }
-    fill() { this.emit(`fill="${this.source}"`); this.path = ""; }
+    fill() {
+        if (this.surface) {   // an offscreen Image as the source: its recorded drawing, under the current transform
+            this.calls++;
+            this.defs.push(...this.surface.defs);
+            this.out.push(`<g transform="${this.transform}">${this.surface.out.join("\n")}</g>`);
+            this.texts.push(...this.surface.texts);
+        } else {
+            this.emit(`fill="${this.source}"`);
+        }
+        this.path = "";
+    }
     fill_preserve() { this.emit(`fill="${this.source}"`); }
     stroke() { this.emit(`fill="none" stroke="${this.source}" stroke-width="${this.lineWidth}" stroke-linejoin="${this.lineJoin || "miter"}"`); this.path = ""; }
     show_text(s) {
@@ -117,11 +131,25 @@ function load(file, opts) {
         live[prop] = value;
         live.apis.filter(a => a.prop === prop).forEach(a => a.cb([prop, value]));
     };
+    /** An offscreen MGraphics records like the jsui's; new Image(mg) snapshots what it drew. */
+    function MGraphics(w, h) {
+        const mg = new SvgGraphics(w, h);
+        mg.begin();
+        return mg;
+    }
+    function Image(mg) {
+        this.size = mg.size.slice();
+        this.out = mg.out.slice();
+        this.defs = mg.defs.slice();
+        this.texts = mg.texts.slice();
+        images.push(this);
+    }
+    const images = [];
     function Task(fn, self) { this.fn = fn; this.self = self; tasks.push(this); }
     Task.prototype.repeat = function () {};
     Task.prototype.cancel = function () {};
     const ctx = {
-        mgraphics: g, Task, LiveAPI, post() {}, notifyclients() { ctx.notified = (ctx.notified || 0) + 1; },
+        mgraphics: g, Task, LiveAPI, MGraphics, Image, post() {}, notifyclients() { ctx.notified = (ctx.notified || 0) + 1; },
         outlet(n) { out.push([n].concat(Array.prototype.slice.call(arguments, 1).reduce((a, x) => a.concat(x), []))); },
         arrayfromargs(args) { return Array.prototype.slice.call(args); },
         Math, Date, Number, String, Array, Object, isFinite, JSON
@@ -129,7 +157,7 @@ function load(file, opts) {
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(file, "utf8"), ctx, {filename: file});
     return {
-        ctx, out, live, g, tasks,
+        ctx, out, live, g, tasks, images,
         frame() { tasks.forEach(t => t.fn.call(t.self)); },
         /** Delivers a Max message: the named function if there is one, else anything() with messagename set. */
         msg(name, ...args) {
