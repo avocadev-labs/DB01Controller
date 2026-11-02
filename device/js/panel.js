@@ -21,7 +21,9 @@ var FLASH_MS = 160;
 var DISPLAY_MS = 1500;
 var DRAG_START_PX = 3;
 var PX_PER_SEMITONE = 4;
-var FONT_BUMP = 1;          // every label one point above its design size, for legibility at Live's device height
+var FONT_BUMP = 2;          // every label two points above its design size, for legibility at Live's device height
+var DOME_LABEL_W = 48;      // the two encoders sit 58 apart
+var STATUS_W = 178;         // transport text column, up to the red display
 var ENCODER_DRAG_PX = 3;    // vertical pixels per encoder unit
 var MIN_TEMPO = 20;         // Live's tempo range
 var MAX_TEMPO = 999;
@@ -216,11 +218,16 @@ function circle(cx, cy, r) {
     mgraphics.ellipse(cx - r, cy - r, r * 2, r * 2);
 }
 
-function text(str, x, y, size, color, align, font) {
+/** Draws one label; a label wider than maxW (optional) is set smaller so it never runs into its neighbour. */
+function text(str, x, y, size, color, align, font, maxW) {
     var g = mgraphics;
     g.select_font_face(font || "Arial Bold");
     g.set_font_size(size + FONT_BUMP);
     var w = g.text_measure(str)[0];
+    if (maxW && w > maxW) {
+        g.set_font_size((size + FONT_BUMP) * maxW / w);
+        w = g.text_measure(str)[0];
+    }
     setc(color);
     g.move_to(align === "center" ? x - w / 2 : align === "right" ? x - w : x, y);
     g.show_text(str);
@@ -330,8 +337,8 @@ function dome(id, cx, cy, r, value01, label, sub, t) {
     g.move_to(cx + Math.cos(a0) * r * 0.35, cy + Math.sin(a0) * r * 0.35);
     g.line_to(cx + Math.cos(a0) * (r - 2), cy + Math.sin(a0) * (r - 2));
     g.stroke();
-    text(label, cx, cy + r + 14, 7, C.legend, "center");
-    if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center");
+    text(label, cx, cy + r + 14, 7, C.legend, "center", null, DOME_LABEL_W);
+    if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center", null, DOME_LABEL_W);
     hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
 }
 
@@ -504,8 +511,8 @@ function drawTransportText(t) {
         ? "LIVE TRANSPORT · OBSERVED" : "NO TRANSPORT YET", 276, 53, 6.5, C.dim, "left");
     var conf = confirmation(transport, t);
     var cc = conf.level === "confirmed" ? C.green : conf.level === "none" ? C.dim : C.amber;
-    text(conf.text, 276, 63, 6.5, cc, "left");
-    if (transport.warning) text(transport.warning, 276, 73, 6.5, C.amber, "left");
+    text(conf.text, 276, 63, 6.5, cc, "left", null, STATUS_W);
+    if (transport.warning) text(transport.warning, 276, 73, 6.5, C.amber, "left", null, STATUS_W);
 }
 
 function drawDisplay(t) {
@@ -623,7 +630,7 @@ function drawStepKeys(t) {
         }
         text(noteName(cell.note), cx, by + BEZEL + 9, 7, cell.on && inLen ? C.white : C.dim, "center");
         var legend = SHIFT_KEYS[k].label;
-        text(legend, cx, by + BEZEL + 18, 6, state.mode === "shift" ? C.amber : C.dim, "center");
+        text(legend, cx, by + BEZEL + 18, 6, state.mode === "shift" ? C.amber : C.dim, "center", null, KEY_PITCH - 9);
         hit("key", bx, by, BEZEL, BEZEL, k);
     }
 }
