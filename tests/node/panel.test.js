@@ -316,3 +316,43 @@ test('tempo display: drag or scroll sets Live tempo (Shift x10, clamped), Live t
     assert.equal(d.ctx.encoderValue('tempo'), 88);
     assert.equal(sent(d).length, 0, 'tempo never goes to the node or the DB-01 directly');
 });
+
+test('keyboard mode: Shift+Enter toggles; Live layout plays with note off on key up; Z/X octave; piano keys; Esc', () => {
+    const d = panel();
+    const A = 'a'.charCodeAt(0), W = 'w'.charCodeAt(0), X = 'x'.charCodeAt(0);
+    d.msg('keydown', 13);
+    assert.equal(d.ctx.state.mode, '', 'Enter alone does nothing');
+    d.msg('shiftkey', 1); d.msg('keydown', 13); d.msg('shiftkey', 0);
+    assert.equal(d.ctx.state.mode, 'keys');
+    d.msg('keydown', A); d.msg('keydown', A);
+    assert.deepEqual(sent(d), [['node', 'kbon', 48]], 'key repeat does not retrigger');
+    d.msg('keydown', X);
+    d.msg('keyup', A);
+    assert.deepEqual(sent(d).pop(), ['node', 'kboff', 48], 'the note that sounded is the one released');
+    d.msg('keydown', W);
+    assert.deepEqual(sent(d).pop(), ['node', 'kbon', 61]);
+    assert.equal(d.ctx.modeLights('keys', d.ctx.displayView())[1], 1, 'the playing key lights up');
+    d.out.length = 0;
+    click(d, key(4)); release(d, key(4));
+    assert.deepEqual(sent(d), [['node', 'kbon', 64], ['node', 'kboff', 64]]);
+    d.msg('keydown', 27);
+    assert.equal(d.ctx.state.mode, '');
+    assert.deepEqual(sent(d).pop(), ['node', 'kbclear']);
+    d.paint();
+});
+
+test('DB-01 PATTERN: bank buttons A-H pick the bank, the current one lit; scrolling the display steps the pattern', () => {
+    const d = panel();
+    d.msg('param', 'bank', 2); d.msg('param', 'ptn', 4); d.paint();
+    const banks = d.ctx.hits.filter((h) => h.id === 'bankbtn');
+    assert.equal(banks.length, 8);
+    const at = (h) => [(h.x + 3) * d.ctx.geom.scale + d.ctx.geom.ox, (h.y + 3) * d.ctx.geom.scale + d.ctx.geom.oy];
+    click(d, at(banks[6]));
+    assert.deepEqual(sent(d).pop(), ['bank', 6]);
+    const seg = d.ctx.hits.find((h) => h.id === 'ptnseg');
+    d.ctx.onwheel(...at(seg), 0, 1, 0, 0, 0, 0, 0);
+    assert.deepEqual(sent(d).pop(), ['ptn', 5]);
+    d.msg('param', 'ptn', 15);
+    d.ctx.onwheel(...at(seg), 0, 1, 0, 0, 0, 0, 0);
+    assert.deepEqual(sent(d).pop(), ['ptn', 15], 'clamped at pattern 16');
+});

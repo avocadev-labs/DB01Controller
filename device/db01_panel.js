@@ -38,9 +38,13 @@ var SHIFT_KEYS = [
 ];
 var TRANSPOSE_RANGE = 24;
 var OCTAVE = 12;
-var BLACK_KEYS = [1, 3, 6, 8, 10];      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
+var BLACK_KEYS = [1, 3, 6, 8, 10];
+var KEYBOARD_BASE = 48;                 // keyboard mode starts at C2 (Live's naming), the DB-01's default step note
+// Keyboard mode, Live's computer-MIDI-keyboard layout: letter -> semitone above the base; Z / X = octave down / up.
+var KEYBOARD_LAYOUT = {a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14,
+    p: 15, ";": 16, "'": 17};      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
 // Every node selector the panel sends (the patcher test checks each has a controller handler).
-var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "left", "right", "octdown", "octup", "clear", "copy",
+var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "kbon", "kboff", "kbclear", "left", "right", "octdown", "octup", "clear", "copy",
     "paste", "panic", "sendpc", "route"];
 
 function clamp(v, lo, hi) {
@@ -262,6 +266,8 @@ function modeLights(mode, view) {
             : BLACK_KEYS.indexOf(k % OCTAVE) >= 0 ? 0.3 : 0.5;
         else if (mode === "ptn") on = k === view.ptn ? 1 : 0.3;
         else if (mode === "last") on = view.page * STEP_KEYS + k < view.length ? 0.3 : 0;
+        else if (mode === "keys") on = k > OCTAVE ? 0 : (view.held || []).indexOf(view.kbBase + k) >= 0 ? 1
+            : BLACK_KEYS.indexOf(k % OCTAVE) >= 0 ? 0.3 : 0.5;
         else if (mode === "shift") on = SHIFT_KEYS[k].kind === "none" ? 0 : 0.12;
         out.push(on);
     }
@@ -273,6 +279,7 @@ function modeDisplay(mode, view) {
     if (mode === "bank") return "b" + BANK_NAMES[view.bank] + " ";
     if (mode === "ptn") return patternDisplay(view.bank, view.ptn);
     if (mode === "transp") return transposeDisplay(view.transpose);
+    if (mode === "keys") return noteDisplay(view.kbBase);
     if (mode === "last") return "L" + (view.length < 10 ? " " : "") + view.length;
     return "";
 }
@@ -282,7 +289,7 @@ function modeDisplay(mode, view) {
  */
 function displayCaption(kind) {
     return {tempo: "LIVE BPM", note: "STEP NOTE", gate: "STEP GATE", len: "LAST STEP", pattern: "DB-01 PATTERN",
-        bank: "DB-01 BANK", slot: "DEVICE SLOT", transpose: "TRANSPOSE", mod: "MOD CC1", bend: "BEND %",
+        bank: "DB-01 BANK", keys: "KEYBOARD", slot: "DEVICE SLOT", transpose: "TRANSPOSE", mod: "MOD CC1", bend: "BEND %",
         page: "BAR"}[kind] || "";
 }
 
@@ -293,7 +300,8 @@ if (typeof module !== "undefined") {
         tempoDisplay: tempoDisplay, createTransport: createTransport, observeTransport: observeTransport,
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
-        modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, displayCaption: displayCaption
+        modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption
     };
 }
 
@@ -329,8 +337,15 @@ var MAX_TEMPO = 999;
 var KEY_X = 270;            // first step key
 var KEY_PITCH = 40;
 var KEY_Y = 104;
+var BANK_X = 926;           // bank A\u2013H buttons under the DB-01 PATTERN display
+var BANK_Y = 64;
+var BANK_W = 20;
+var BANK_H = 13;
+var BANK_PITCH = 23;
 var KEY_LEFT = 28;          // Max [key] codes for the arrow keys
 var KEY_RIGHT = 29;
+var KEY_ENTER = 13;
+var KEY_ESC = 27;
 var BEAT_KEYS = 4;          // every 4th trigger is a white beat key
 var BEZEL = 32;
 
@@ -348,6 +363,7 @@ var state = {
     ready: false, tempo: 120, mode: "", cells: [], meta: {page: 0, length: 16, sel: -1, pos: -1, first: 0},
     params: {slot: 0, page: 0, follow: 1, seq: 1, transpose: 0, chan: 1, bank: 0, ptn: 0, autopc: 0, mod: 0,
         bend: 0, note: 48, gate: 50, len: 16},
+    shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
     outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9}
 };
@@ -413,6 +429,7 @@ function setTempo(bpm) {
  * @param on  1 while Shift is held
  */
 function shiftkey(on) {
+    state.shiftHeld = !!on;
     if (on && !state.mode) state.mode = "shift";
     else if (!on && state.mode === "shift") state.mode = "";
     mgraphics.redraw();
@@ -424,10 +441,58 @@ function shiftkey(on) {
  * @param code  Max's key code: 28 = \u2190, 29 = \u2192
  */
 function keydown(code) {
-    if (state.mode !== "shift" || (code !== KEY_LEFT && code !== KEY_RIGHT)) return;
-    toNode(code === KEY_LEFT ? "left" : "right");
-    state.pressAt[code === KEY_LEFT ? "barleft" : "barright"] = now();
+    if (code === KEY_ENTER && state.shiftHeld) {
+        setKeyboardMode(state.mode !== "keys");
+    } else if (state.mode === "keys") {
+        keyboardKey(code, true);
+    } else if (state.mode === "shift" && (code === KEY_LEFT || code === KEY_RIGHT)) {
+        toNode(code === KEY_LEFT ? "left" : "right");
+        state.pressAt[code === KEY_LEFT ? "barleft" : "barright"] = now();
+    }
     mgraphics.redraw();
+}
+
+/** A key released while the device has focus (patcher [keyup]): ends a keyboard-mode note. */
+function keyup(code) {
+    if (state.mode === "keys") keyboardKey(code, false);
+    mgraphics.redraw();
+}
+
+// Keyboard mode, like the DB-01's SHIFT + PLAY: the computer keyboard (Live's layout) and the step keys as a
+// one-octave piano play the DB-01 directly. Shift + Enter toggles it, Esc leaves it.
+function setKeyboardMode(on) {
+    if (!on && state.mode === "keys") {
+        toNode("kbclear");
+        state.held = [];
+        state.typed = {};
+    }
+    state.mode = on ? "keys" : "";
+}
+
+function keyboardKey(code, down) {
+    if (code === KEY_ESC) { if (down) setKeyboardMode(false); return; }
+    var ch = String.fromCharCode(code).toLowerCase();
+    if (down && (ch === "z" || ch === "x")) { shiftKeyboard(ch === "x" ? OCTAVE : -OCTAVE); return; }
+    if (!(ch in KEYBOARD_LAYOUT)) return;
+    if (down && state.typed[ch] === undefined) {
+        state.typed[ch] = state.kbBase + KEYBOARD_LAYOUT[ch];   // remember the note so an octave change can't strand it
+        playKey(state.typed[ch], true);
+    } else if (!down && state.typed[ch] !== undefined) {
+        playKey(state.typed[ch], false);
+        delete state.typed[ch];
+    }
+}
+
+function playKey(note, on) {
+    if (note < 0 || note > 127) return;
+    toNode(on ? "kbon" : "kboff", note);
+    if (on) { state.held.push(note); show("keys", noteDisplay(note)); }
+    else state.held = state.held.filter(function (n) { return n !== note; });
+}
+
+function shiftKeyboard(by) {
+    state.kbBase = clamp(state.kbBase + by, 0, 127 - OCTAVE);
+    show("keys", noteDisplay(state.kbBase));
 }
 
 function frame() {
@@ -832,9 +897,12 @@ function drawTransportText(t) {
 function drawDisplay(t) {
     var d = state.display;
     var kind = "tempo", str = tempoDisplay(state.tempo);
-    if (state.mode && state.mode !== "shift") {
+    if (state.mode === "keys" && t - d.at < DISPLAY_MS) {
+        str = d.text;
+        kind = "keys";
+    } else if (state.mode && state.mode !== "shift") {
         str = modeDisplay(state.mode, displayView());
-        kind = {bank: "bank", ptn: "pattern", transp: "transpose", last: "len"}[state.mode];
+        kind = {bank: "bank", ptn: "pattern", transp: "transpose", last: "len", keys: "keys"}[state.mode];
     } else if (t - d.at < DISPLAY_MS) {
         str = d.text;
         kind = d.kind;
@@ -961,6 +1029,8 @@ function drawRight(t) {
     var p = state.params;
     text("DB-01 PATTERN", 926, 22, 7.5, C.legend, "left");
     sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
+    hit("ptnseg", 926, 26, 66, 34);
+    drawBankButtons(t);
     roundKey("sendpc", 1004, 44, "", "SEND", 0, C.red, t);
     roundKey("autopc", 1034, 44, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
     roundKey("panic", 1064, 44, "", "PANIC", 0, C.red, t);
@@ -968,9 +1038,25 @@ function drawRight(t) {
     dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
 }
 
+// Bank A\u2013H as buttons under the pattern display; the current bank is lit.
+function drawBankButtons(t) {
+    var g = mgraphics;
+    for (var b = 0; b < BANKS; b++) {
+        var x = BANK_X + b * BANK_PITCH, y = BANK_Y;
+        var on = b === state.params.bank;
+        var press = pressed("bankbtn" + b, t) ? 1 : 0;
+        if (on) glow(x + BANK_W / 2, y + BANK_H / 2, 12, C.redGlow, 0.5);
+        setc(on ? C.red : press ? C.grey : C.faint);
+        roundRect(x, y, BANK_W, BANK_H, 2);
+        g.fill();
+        text(BANK_NAMES[b], x + BANK_W / 2, y + BANK_H - 3, 7, on ? C.white : C.legend, "center");
+        hit("bankbtn", x, y, BANK_W, BANK_H, b);
+    }
+}
+
 function displayView() {
     var p = state.params;
-    return {page: state.meta.page, bank: p.bank, ptn: p.ptn, slot: p.slot, transpose: p.transpose, seq: p.seq,
+    return {kbBase: state.kbBase, held: state.held,page: state.meta.page, bank: p.bank, ptn: p.ptn, slot: p.slot, transpose: p.transpose, seq: p.seq,
         follow: p.follow, autopc: p.autopc, length: state.meta.length};
 }
 
@@ -1064,24 +1150,31 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
     if (!h) return;
     var t = now();
     if (shift && h.id === "key" && !state.mode) state.mode = "shift";   // a click can beat the next modifier poll
-    state.pressAt[h.id === "key" ? "key" + h.arg : h.id] = t;
-    if (h.id === "key") {
+    state.pressAt[h.id === "key" || h.id === "bankbtn" ? h.id + h.arg : h.id] = t;
+    if (h.id === "key" && state.mode === "keys") {
+        if (h.arg <= OCTAVE) { drag = {id: "piano", note: state.kbBase + h.arg}; playKey(drag.note, true); }
+    } else if (h.id === "key") {
         if (state.mode) pressStepKey(h.arg);
         else if (option) toNode("select", h.arg);
         else pressKey(h.arg, y, !!cmd);
     } else if (h.id === "play" || h.id === "stop" || h.id === "cont") {
         transportPress(h.id);
     } else if (h.id === "shift") {
-        state.mode = state.mode ? "" : "shift";
+        if (state.mode === "keys") setKeyboardMode(false);
+        else state.mode = state.mode ? "" : "shift";
     } else if ((h.id === "barleft" || h.id === "barright") && state.mode === "shift") {
         toNode(h.id === "barleft" ? "left" : "right");   // SHIFT + BAR = rotate the pattern
     } else if (h.id === "barleft" || h.id === "barright") {
         send("page", clamp(state.params.page + (h.id === "barleft" ? -1 : 1), 0, PAGES - 1));
+    } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "keys") {
+        shiftKeyboard(h.id === "octup" ? OCTAVE : -OCTAVE);
     } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "transp") {
         send("transpose", clamp(state.params.transpose + (h.id === "octup" ? OCTAVE : -OCTAVE), -TRANSPOSE_RANGE,
             TRANSPOSE_RANGE));
     } else if ((h.id === "octdown" || h.id === "octup") && state.mode === "shift") {
         send("slot", clamp(state.params.slot + (h.id === "octup" ? 1 : -1), 0, SLOTS - 1));   // SHIFT + OCT = slot
+    } else if (h.id === "bankbtn") {
+        send("bank", h.arg);
     } else if (h.id === "seq" || h.id === "follow") {
         send(h.id, state.params[h.id] ? 0 : 1);
     } else if (h.id === "bar") {
@@ -1125,6 +1218,10 @@ function setEncoder(id, value) {
 
 function ondrag(x, y, button, cmd, shift, capslock, option, ctrl) {
     if (!drag) return;
+    if (drag.id === "piano") {
+        if (!button) { playKey(drag.note, false); drag = null; }
+        return;
+    }
     if (drag.id !== "key") {
         if (!button) {
             if (drag.id === "bend") send("bend", 0);   // bend springs back like a wheel
@@ -1157,7 +1254,9 @@ function onwheel(x, y, wheelX, wheelY, cmd, shift, capslock, option, ctrl) {
     var h = findHit(x, y);
     if (!h || wheelY === 0) return;
     var dir = wheelY > 0 ? 1 : -1;
-    if (ENCODERS[h.id]) {
+    if (h.id === "ptnseg") {
+        send("ptn", clamp(state.params.ptn + dir, 0, PATTERNS_PER_BANK - 1));
+    } else if (ENCODERS[h.id]) {
         setEncoder(h.id, encoderValue(h.id) + dir * ENCODERS[h.id].step * (shift ? 10 : 1));
     } else if (h.id === "key" && !state.mode) {
         var cell = state.cells[h.arg];

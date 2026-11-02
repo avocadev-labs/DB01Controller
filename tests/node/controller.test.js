@@ -153,3 +153,12 @@ test('a held step key sounds its note (transposed) until release; a note drag mo
     r.c.handle('unhold'); r.c.handle('dragnote', 3, 40); r.runTimers();
     assert.equal(r.sent().length, 3, 'nothing sounds once released');
 });
+
+test('keyboard notes: on until released, never doubled; kbclear ends them all', () => {
+    const r = rig();
+    r.c.handle('ready'); r.runTimers();
+    r.c.handle('kbon', 48); r.c.handle('kbon', 48); r.c.handle('kbon', 52); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0x90, 48, C.VELOCITY, 0x90, 52, C.VELOCITY]);
+    r.c.handle('kboff', 48); r.c.handle('kboff', 48); r.c.handle('kbclear'); r.runTimers();
+    assert.deepEqual(r.sent().pop(), [0x90, 48, 0, 0x90, 52, 0]);
+});

@@ -37,9 +37,13 @@ var SHIFT_KEYS = [
 ];
 var TRANSPOSE_RANGE = 24;
 var OCTAVE = 12;
-var BLACK_KEYS = [1, 3, 6, 8, 10];      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
+var BLACK_KEYS = [1, 3, 6, 8, 10];
+var KEYBOARD_BASE = 48;                 // keyboard mode starts at C2 (Live's naming), the DB-01's default step note
+// Keyboard mode, Live's computer-MIDI-keyboard layout: letter -> semitone above the base; Z / X = octave down / up.
+var KEYBOARD_LAYOUT = {a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14,
+    p: 15, ";": 16, "'": 17};      // semitones lit dimmer in TRANSP, like the DB-01's keyboard emulation
 // Every node selector the panel sends (the patcher test checks each has a controller handler).
-var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "left", "right", "octdown", "octup", "clear", "copy",
+var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "hold", "unhold", "kbon", "kboff", "kbclear", "left", "right", "octdown", "octup", "clear", "copy",
     "paste", "panic", "sendpc", "route"];
 
 function clamp(v, lo, hi) {
@@ -261,6 +265,8 @@ function modeLights(mode, view) {
             : BLACK_KEYS.indexOf(k % OCTAVE) >= 0 ? 0.3 : 0.5;
         else if (mode === "ptn") on = k === view.ptn ? 1 : 0.3;
         else if (mode === "last") on = view.page * STEP_KEYS + k < view.length ? 0.3 : 0;
+        else if (mode === "keys") on = k > OCTAVE ? 0 : (view.held || []).indexOf(view.kbBase + k) >= 0 ? 1
+            : BLACK_KEYS.indexOf(k % OCTAVE) >= 0 ? 0.3 : 0.5;
         else if (mode === "shift") on = SHIFT_KEYS[k].kind === "none" ? 0 : 0.12;
         out.push(on);
     }
@@ -272,6 +278,7 @@ function modeDisplay(mode, view) {
     if (mode === "bank") return "b" + BANK_NAMES[view.bank] + " ";
     if (mode === "ptn") return patternDisplay(view.bank, view.ptn);
     if (mode === "transp") return transposeDisplay(view.transpose);
+    if (mode === "keys") return noteDisplay(view.kbBase);
     if (mode === "last") return "L" + (view.length < 10 ? " " : "") + view.length;
     return "";
 }
@@ -281,7 +288,7 @@ function modeDisplay(mode, view) {
  */
 function displayCaption(kind) {
     return {tempo: "LIVE BPM", note: "STEP NOTE", gate: "STEP GATE", len: "LAST STEP", pattern: "DB-01 PATTERN",
-        bank: "DB-01 BANK", slot: "DEVICE SLOT", transpose: "TRANSPOSE", mod: "MOD CC1", bend: "BEND %",
+        bank: "DB-01 BANK", keys: "KEYBOARD", slot: "DEVICE SLOT", transpose: "TRANSPOSE", mod: "MOD CC1", bend: "BEND %",
         page: "BAR"}[kind] || "";
 }
 
@@ -292,6 +299,7 @@ if (typeof module !== "undefined") {
         tempoDisplay: tempoDisplay, createTransport: createTransport, observeTransport: observeTransport,
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
-        modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, displayCaption: displayCaption
+        modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption
     };
 }

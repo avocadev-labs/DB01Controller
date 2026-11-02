@@ -38,6 +38,12 @@ keys, and glossy MOD/BEND knobs.
   - Moved: ◂ ROT / ROT ▸ = SHIFT + BAR ◂ ▸ (or Shift + ← / →), SLOT = SHIFT + −1 / +1 OCT, SEQ and FOLLOW = click
     their words in the step info. PANIC, AUTO PC and SEND PC are the round keys on the right.
 - **DB-01 internal patterns:** Bank A–H and pattern 1–16 by Bank Select + Program Change (firmware 1.07+).
+  The A–H buttons under the DB-01 PATTERN display pick the bank (the current one is lit); scroll on the display to
+  step through patterns 1–16. SEND sends the choice, or AUTO sends every change.
+- **Keyboard mode** (the DB-01's SHIFT + PLAY): click the panel, then Shift + Enter. Live's computer-keyboard layout
+  plays the DB-01 (A W S E D F T G Y H U J K O L P ; '), Z / X or ±1 OCT change octave, and step keys 1–13 are a
+  one-octave piano. Notes sound until the key is released. Shift + Enter or Esc leaves it. Typed keys only reach
+  the device while it has focus; Live's own computer MIDI keyboard on the armed track also plays the DB-01.
 - **Documented controls:** mod wheel (CC1), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
 - **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /

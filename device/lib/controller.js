@@ -24,7 +24,7 @@ function createController(io) {
         slots: Array.from({ length: C.SLOTS }, P.empty), slot: 0, page: 0, follow: true, seq: true, transpose: 0,
         channel: 1, bank: 0, ptn: 0, autopc: false, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
         armed: false, helper: null, live: null, monitor: { last: '', clockBpm: null },
-        pending: [], flushTimer: null, leds: {}, held: null,
+        pending: [], flushTimer: null, leds: {}, held: null, keyboard: new Set(),
     };
     const emit = io.emit;
 
@@ -145,7 +145,7 @@ function createController(io) {
         follow(v) { S.follow = !!v; },
         seq(v) { S.seq = !!v; emit('run', S.seq ? 1 : 0); },
         transpose(v) { S.transpose = Math.max(-24, Math.min(24, v | 0)); writeColl(); },
-        chan(v) { unholdNote(); S.channel = Math.max(1, Math.min(16, v | 0)); emit('channel', S.channel); if (S.live && S.live.routed) route(); drawStatus(); },
+        chan(v) { unholdNote(); handlers.kbclear(); S.channel = Math.max(1, Math.min(16, v | 0)); emit('channel', S.channel); if (S.live && S.live.routed) route(); drawStatus(); },
         bank(v) { S.bank = Math.max(0, Math.min(C.BANKS - 1, v | 0)); if (S.autopc) sendPattern(); },
         ptn(v) { S.ptn = Math.max(0, Math.min(C.PATTERNS_PER_BANK - 1, v | 0)); if (S.autopc) sendPattern(); },
         autopc(v) { S.autopc = !!v; },
@@ -168,6 +168,10 @@ function createController(io) {
         dragnote(k, v) { S.sel = cell(k); commit(P.setNote(current(), S.sel, v)); if (S.held !== null) holdNote(); },
         hold(k) { S.sel = cell(k); drawGrid(); drawEditors(); holdNote(); },
         unhold() { unholdNote(); },
+        // keyboard mode: notes played from the computer keyboard or the piano keys, on until released
+        kbon(n) { if (!S.keyboard.has(n)) { S.keyboard.add(n); send(midi.noteOn(S.channel, n)); } },
+        kboff(n) { if (S.keyboard.delete(n)) send(midi.noteOff(S.channel, n)); },
+        kbclear() { S.keyboard.forEach((n) => send(midi.noteOff(S.channel, n))); S.keyboard.clear(); },
         draggate(k, v) { S.sel = cell(k); commit(P.setGate(current(), S.sel, v)); },
         // DB-01 messages and transport (explicit presses: allowed once armed)
         sendpc() { sendPattern(); },

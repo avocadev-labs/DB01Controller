@@ -109,6 +109,8 @@ def main():
           and (by_text.get("prepend shiftkey"), 0, panel_id) in edges, "the Shift key reaches the panel as 'shiftkey'")
     check((by_text.get("key"), 0, by_text.get("prepend keydown")) in edges
           and (by_text.get("prepend keydown"), 0, panel_id) in edges, "typed keys reach the panel as 'keydown'")
+    check((by_text.get("keyup"), 0, by_text.get("prepend keyup")) in edges
+          and (by_text.get("prepend keyup"), 0, panel_id) in edges, "released keys reach the panel as 'keyup'")
     check(sum(t == "midiout" for t in texts) == 1, "exactly one midiout (the track's MIDI To)")
 
     print(f"patcher checks: {'all passed' if not failures else str(len(failures)) + ' FAILED'}")
