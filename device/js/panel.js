@@ -3,12 +3,13 @@
 // encoders, BAR keys). build_device.py prepends model.js.
 // In:  node's UI messages (steps, view, set_*, info, row1-4, dot1-4, warn, ledout, ledin, ret), "param <name> <value>"
 //      echoes of the hidden Live parameters, and a bang from live.thisdevice.
-// Out: "<param> <value>" -> the hidden Live parameters (which echo back and reach node), "node <selector> …" -> node.
+// Out: outlet 0: "<param> <value>" -> the hidden Live parameters (which echo back and reach node), "node <selector> …"
+//      -> node. Outlet 1: "<field> <values…>" -> the PERF window (only what changed), "open" -> opens it.
 // Transport is observed here through LiveAPI: Live's MIDI Sync is what reaches the DB-01, so Live's state is the one
 // state; what the DB-01 reports on its MIDI OUT (the return path) is shown beside it, never mixed into it.
 autowatch = 0;
 inlets = 1;
-outlets = 1;
+outlets = 2;
 mgraphics.init();
 mgraphics.relative_coords = 0;
 mgraphics.autofill = 0;
@@ -43,6 +44,7 @@ var RULES = [264, 916, 1128];   // printed section rules: status | panel | DB-01
 var STRIP_X = 1136;         // the shared SYNC/transport strip along the right edge (same on every Avocado device)
 var STRIP_W = 116;
 var SYNC_H = 18;            // SYNC keys
+var PERF_W = 40;            // PERF key (opens the floating performance window), beside RESYNC
 var BANK_X = 926;           // bank A–H buttons under the DB-01 PATTERN display
 var BANK_Y = 62;
 var BANK_W = 20;
@@ -93,6 +95,7 @@ var shellPass = false;      // true while the static layer is drawn into the she
 var shell = {image: null, density: 0};
 var frameTask = null;
 var lastFrameKey = "";
+var lastPerf = {};          // what the PERF window was last sent, per field
 var drag = null;
 var geom = {scale: 1, ox: 0, oy: 0};   // panel scale and offset inside the box
 
@@ -133,6 +136,7 @@ function bang() {
 
 /** Something drawn changed: repaint, rebuild the hit rects with it, and poll fast until things settle. */
 function invalidate() {
+    sendPerf();
     hitsDirty = true;
     mgraphics.redraw();
     if (frameTask && frameTask.interval !== FRAME_MS) frameTask.interval = FRAME_MS;
@@ -699,14 +703,19 @@ function drawLegends(t) {
     if (shellPass) drawWordmark("BASSLINE", LINK_X, 7, 10, C.legend, 1.15, "center");
 }
 
+/** Live's transport as a word and a colour-language tone. */
+function liveRun() {
+    var s = transportState(transport);
+    if (transport.pending) return {word: transport.pending.cmd === "stop" ? "STOPPING" : "STARTING", tone: "pending"};
+    return {word: {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s],
+        tone: s === "playing" ? "playing" : s === "paused" ? "paused" : "off"};
+}
+
 function drawTransportText(t) {
     if (shellPass) return;
     var l = lamps(transport);
-    var s = transportState(transport);
-    var word = l.play === "pending" ? (transport.pending.cmd === "stop" ? "STOPPING" : "STARTING")
-        : {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
-    var colour = l.play === "pending" ? C.amber : s === "playing" ? C.red : s === "paused" ? C.ember : C.legend;
-    text(word, 276, 42, 11, colour, "left");
+    var run = liveRun();
+    text(run.word, 276, 42, 11, run.tone === "off" ? C.legend : PERF_STYLE[run.tone], "left");
     text(l.source === "commanded" ? "SENT TO LIVE · WAITING" : l.source === "observed"
         ? "LIVE TRANSPORT · OBSERVED" : "NO TRANSPORT YET", 276, 53, 6.5, C.dim, "left");
     var conf = confirmation(transport, t);
@@ -807,6 +816,13 @@ function drawTrigger(bx, by, beat) {
     G.stroke();
 }
 
+/** How lit step key k is, like the DB-01: active steps half-dimmed, the playhead fully lit. */
+function stepHeat(k) {
+    var cell = state.cells[k];
+    var playing = k === state.meta.pos && transport.playing;
+    return playing ? (cell.on ? 1 : 0.55) : cell.on && state.meta.first + k < state.meta.length ? 0.42 : 0;
+}
+
 /**
  * Under a step key: its note name and, dimmed, the DB-01's SHIFT legend (cut to fit). On the SHIFT layer the note
  * names give way to the legends, two-word ones on two lines, so none has to be cut there.
@@ -832,10 +848,8 @@ function drawStepKeys(t) {
         var cell = state.cells[k];
         var abs = state.meta.first + k;
         var inLen = abs < state.meta.length;
-        var playing = k === state.meta.pos && transport.playing;
         var press = pressed("key" + k, t) ? 1 : 0;
-        // like the DB-01: active steps half-dimmed, the playhead fully lit
-        var heat = lights ? lights[k] : playing ? (cell.on ? 1 : 0.55) : cell.on && inLen ? 0.42 : 0;
+        var heat = lights ? lights[k] : stepHeat(k);
         // what is on or playing is shown by the cap and glow on top of the (static) trigger, never by the trigger
         var beat = k % BEAT_KEYS === 0;
         if (shellPass) {
@@ -932,8 +946,9 @@ function drawStrip(t) {
     var half = (w - 4) / 2;
     rectKey("tlink", x, 38, half, SYNC_H, "SYNC BPM", p.tlink, C.green, t);
     rectKey("seq", x + half + 4, 38, half, SYNC_H, "SYNC RUN", p.seq, C.green, t);
-    rectKey("realign", x, 60, w, SYNC_H, state.realignAt !== null ? "RESYNC · NEXT BAR" : "RESYNC",
+    rectKey("realign", x, 60, w - PERF_W - 4, SYNC_H, state.realignAt !== null ? "NEXT BAR" : "RESYNC",
         state.realignAt !== null, C.amber, t);
+    rectKey("perf", x + w - PERF_W, 60, PERF_W, SYNC_H, "PERF", false, C.amber, t);
     text(songPosition(), x + w, 103, 16, transport.playing ? C.red : C.legend, "right", "Menlo Bold");
     drawUnitState(unitState(transport, t), x, 112, w, 22);
 }
@@ -958,6 +973,36 @@ function drawUnitState(u, x, y, w, h) {
 function resynckey() {
     startRealign();
     invalidate();
+}
+
+// ================================================================== PERF window
+
+/** Everything the PERF window shows, as message fields (perf.js). */
+function perfSnapshot(t) {
+    var u = unitState(transport, t), run = liveRun(), heats = [];
+    for (var k = 0; k < STEP_KEYS; k++) heats.push(Math.round(stepHeat(k) * 100) / 100);
+    return {
+        bpm: [state.tempo > 0 ? state.tempo.toFixed(2) : "---"],
+        pattern: [patternDisplay(state.params.bank, state.params.ptn)],
+        slot: [state.params.slot + 1],
+        barbeat: [songPosition()],
+        run: [run.tone, run.word],
+        unit: [u.tone, u.hollow ? 1 : 0, u.word, u.caption],
+        steps: heats,
+        page: [state.meta.page + 1, Math.ceil(state.meta.length / STEP_KEYS)],
+        link: [linkStatus(state.link, t).reason]
+    };
+}
+
+/** Sends the PERF window the fields that changed since the last call. */
+function sendPerf() {
+    var snap = perfSnapshot(now());
+    for (var field in snap) {
+        var key = snap[field].join(" ");
+        if (lastPerf[field] === key) continue;
+        lastPerf[field] = key;
+        outlet(1, [field].concat(snap[field]));
+    }
 }
 
 /** RESYNC: the unit restarts on Live's next bar line while playing, or is reset at once while stopped. */
@@ -1156,6 +1201,8 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
         send("tlink", state.params.tlink ? 0 : 1);
     } else if (h.id === "realign") {
         startRealign();
+    } else if (h.id === "perf") {
+        outlet(1, "open");
     } else if (h.id === "bankbtn") {
         send("bank", h.arg);
     } else if (h.id === "seq" || h.id === "follow") {

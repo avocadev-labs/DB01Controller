@@ -23,7 +23,9 @@ function panel() {
     d.out.length = 0;
     return d;
 }
-const sent = (d) => d.out.map((o) => o.slice(1));
+const sent = (d) => d.out.filter((o) => o[0] === 0).map((o) => o.slice(1));
+const toPerf = (d) => d.out.filter((o) => o[0] === 1).map((o) => o.slice(1));
+const PERF = path.join(__dirname, '..', '..', 'device', 'db01_perf.js');
 const click = (d, xy, mods = {}) => d.ctx.onclick(xy[0], xy[1], 1, mods.cmd ? 1 : 0, mods.shift ? 1 : 0, 0,
     mods.option ? 1 : 0, 0);
 const release = (d, xy) => d.ctx.ondrag(xy[0], xy[1], 0);
@@ -453,6 +455,41 @@ test('readability floor: no text under 8.5 px in any mode; BPM at 18 px or more;
     for (const id of ['tlink', 'seq', 'realign']) {
         const h = d.ctx.hits.find((x) => x.id === id && x.x >= 1128);
         assert.ok(h && h.h >= 16, `${id} is a key in the right-edge strip, 16 px or taller`);
+    }
+});
+
+// ------------------------------------------------------------------ PERF window
+test('PERF: the key opens the window; the panel feeds it only the fields that changed', () => {
+    const d = panel();
+    const perfKey = d.ctx.hits.find((h) => h.id === 'perf');
+    click(d, [perfKey.x + 4, perfKey.y + 4]);
+    assert.deepEqual(toPerf(d), [['open']]);
+    d.out.length = 0;
+    d.msg('param', 'ptn', 6);
+    assert.deepEqual(toPerf(d), [['pattern', 'A07']], 'one change, one field');
+    d.out.length = 0;
+    d.msg('param', 'ptn', 6);
+    assert.deepEqual(toPerf(d), [], 'nothing changed, nothing sent');
+    d.live.notify('is_playing', 1);
+    const fields = toPerf(d).map((m) => m[0]);
+    assert.ok(fields.includes('run') && fields.includes('unit'), fields.join());
+});
+
+test('PERF window: big readouts, step LEDs, no text under 8.5 px, fits any window size', () => {
+    for (const [w, h] of [[640, 320], [1200, 400], [320, 500]]) {
+        const p = load(PERF, { width: w, height: h });
+        p.msg('bpm', '128.00'); p.msg('pattern', 'C05'); p.msg('barbeat', '17.3'); p.msg('run', 'playing', 'PLAYING');
+        p.msg('unit', 'confirmed', 0, 'PLAYING', 'DB-01', 'CONFIRMS');
+        p.msg('steps', 1, 0, 0.42, ...Array(13).fill(0)); p.msg('link', '');
+        const svg = p.paint().svg();
+        for (const s of ['128.00', 'C05', '17.3', 'DB-01 PLAYING', 'DB-01 CONFIRMS']) assert.ok(svg.includes(s), s);
+        assert.match(svg, /font-size="48"[^>]*>128\.00</);
+        const sizes = [...svg.matchAll(/font-size="([\d.]+)"/g)].map((x) => Number(x[1]));
+        assert.ok(Math.min(...sizes) >= 8.5);
+        assert.doesNotMatch(svg, /NOT CONNECTED/);
+        p.msg('link', 'NO', 'DOREMiDi');
+        assert.match(p.paint().svg(), /NOT CONNECTED · NO DOREMiDi/);
+        p.frame();   // the window-fit task copes with having no window
     }
 });
 

@@ -87,3 +87,28 @@ shot("connected", dev => {
 });
 shot("no-doremidi", dev => scanPorts(dev, "IAC Bus 1", "Midihub MH-04DM4S6 Port A"));
 shot("cable-on-dthing", dev => scanPorts(dev, "DOREMiDi", "D-THING"));
+
+// The PERF window, fed what the panel sends from its outlet 1 while playing.
+(function perfShot() {
+    const dev = device();
+    dev.live.notify("is_playing", 1);
+    dev.live.current_song_time = 21;
+    dev.frame();
+    dev.msg("view", 0, 32, 3, 6, 0);
+    dev.msg("ret", "transport", "start");
+    const PW = 640, PH = 320;
+    const win = load(path.join(ROOT, "device", "db01_perf.js"), {width: PW, height: PH});
+    win.g.canvas = [PW, PW];   // square, like the panel shots: Quick Look thumbnails square, sips crops the middle
+    dev.out.filter(o => o[0] === 1 && o[1] !== "open").forEach(o => win.msg(...o.slice(1)));
+    const svg = path.join(OUT, "preview-perf.svg");
+    fs.writeFileSync(svg, win.paint().svg());
+    try {
+        execFileSync("qlmanage", ["-t", "-s", String(PW * ZOOM), "-o", OUT, svg], {stdio: "ignore"});
+        execFileSync("sips", ["-c", String(PH * ZOOM), String(PW * ZOOM), `${svg}.png`, "--out",
+            path.join(OUT, "preview-perf.png")], {stdio: "ignore"});
+        fs.unlinkSync(`${svg}.png`);
+    } catch (e) {
+        // Quick Look unavailable: the SVG is still written
+    }
+    console.log(svg);
+})();

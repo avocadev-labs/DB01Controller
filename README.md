@@ -54,6 +54,9 @@ keys, and glossy MOD/BEND knobs.
 - **Documented controls:** mod wheel (CC1 + CC33 LSB, 14-bit: the Mod Wheel parameter is a float, so automation moves
   between CC1 steps; what the DB-01's mod wheel modulates isn't documented), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
+- **PERF window:** PERF (next to RESYNC) opens a floating, resizable window with big BPM, pattern, bar.beat, the
+  transport, the DB-01's state and 16 step LEDs, for playing from a distance. It closes when the device reloads
+  (press PERF again) and doesn't remember where it was.
 - **Push:** four parameter banks (Transport, Step Edit, Pattern, Mod / Bend). Everything in them is a normal
   automatable Live parameter, so Macros and automation reach it too.
 - **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /
@@ -66,7 +69,7 @@ keys, and glossy MOD/BEND knobs.
 | `device/build_device.py` | Generates `DB-01.amxd` (and a `.maxpat` for diffing). **Edit this, never the patcher** |
 | `device/db01_node.js`, `device/lib/` | Node for Max: entry wiring; controller, pattern model, codec, status, MIDI bytes, constants (`config.js`) |
 | `device/db01live.js` | Max `js`: the track's routing and Live's transport through the Live API |
-| `device/js/model.js`, `device/js/panel.js` | The jsui panel: pure rules (7-segment text, transport lamps, DB-01 confirmation, SHIFT layer) and the drawing/input. Built into `device/db01_panel.js` (generated, ASCII) |
+| `device/js/model.js`, `device/js/panel.js`, `device/js/perf.js` | The jsui panel and the PERF window: pure rules (7-segment text, transport lamps, DB-01 confirmation, SHIFT layer) and the drawing/input. Built into `device/db01_panel.js` and `device/db01_perf.js` (generated, ASCII) |
 | `helper/Sources/` | `db01-monitor`, a read-only Swift CoreMIDI helper (JSON lines on stdout) |
 | `tests/` | Helper unit tests, a listen-only helper smoke test, Node tests, patcher structure tests |
 | `scripts/render_preview.js` | Draws the panel in a few states to `build/preview-*.png` (no Max needed) |
@@ -81,7 +84,7 @@ keys, and glossy MOD/BEND knobs.
 | Build and install into Live's User Library | `./scripts/install.sh` |
 
 The device installs into `User Library/Presets/MIDI Effects/Max MIDI Effect/DB-01/`. The `.amxd` is unfrozen, so
-`db01_node.js`, `db01live.js`, `db01_panel.js`, `lib/` and `bin/db01-monitor` must stay next to it.
+`db01_node.js`, `db01live.js`, `db01_panel.js`, `db01_perf.js`, `lib/` and `bin/db01-monitor` must stay next to it.
 
 ## Setup
 

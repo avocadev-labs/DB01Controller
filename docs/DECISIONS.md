@@ -61,3 +61,11 @@
   Stored; only MIDI Channel and ROUTE stay stored-only. RESYNC became a parameter (`Resync`) that presses the panel's
   key. The step editors are Automated too, so node ignores note/gate/len until armed: Live's recall at load must not
   edit the selected step. Not verified on a Push yet.
+- **PERF window = a subpatcher, not a file.** PERF (in the SYNC strip) sends "open" to a `[pcontrol]` on the
+  device's own `[p perf]`: a jsui (`db01_perf.js` = model.js + perf.js) with big BPM, pattern, bar.beat, Live's
+  transport, the DB-01's state word and 16 step LEDs. Being part of the device, it needs no send/receive names
+  (several instances never cross), and the panel's outlet 1 feeds it the changed fields all the time, so it is
+  current the moment it opens. `window flags float` is sent to its `[thispatcher]` at load, before it can open, so
+  it floats over Live and doesn't pull Live out of full screen; the jsui fits itself to the window every 500 ms.
+  Limits (not yet tried in Live): it closes when the device reloads or is deleted (press PERF again), its position
+  and size aren't saved, it only draws while open, and freezing the device is untested.
