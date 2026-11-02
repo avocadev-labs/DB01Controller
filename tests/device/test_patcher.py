@@ -100,6 +100,13 @@ def main():
         check(os.path.exists(os.path.join(DEVICE, f)), f"{f} exists next to the device")
 
     check(any(t.startswith("metro 16n @quantize 16n") for t in texts), "playback is clocked by Live's transport")
+    edges = {(ln["patchline"]["source"][0], ln["patchline"]["source"][1], ln["patchline"]["destination"][0])
+             for ln in p["lines"]}
+    by_text = {b.get("text", ""): i for i, b in boxes.items()}
+    panel_id = next(i for i, b in boxes.items() if b["maxclass"] == "jsui")
+    check(any(t.startswith("modifiers") for t in by_text)
+          and (by_text.get("modifiers 30"), 0, by_text.get("prepend shiftkey")) in edges
+          and (by_text.get("prepend shiftkey"), 0, panel_id) in edges, "the Shift key reaches the panel as 'shiftkey'")
     check(sum(t == "midiout" for t in texts) == 1, "exactly one midiout (the track's MIDI To)")
 
     print(f"patcher checks: {'all passed' if not failures else str(len(failures)) + ' FAILED'}")

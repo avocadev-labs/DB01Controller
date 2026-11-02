@@ -13,12 +13,15 @@ keys, and glossy MOD/BEND knobs.
   paused; the STOP lamp is red while stopped; an amber ring means the command was sent and Live hasn't confirmed it.
   The DB-01 follows through Live's MIDI Sync. Next to Live's state the panel shows what the **DB-01 itself sends
   back** on its MIDI OUT (Start/Stop, clock BPM): green when it confirms, amber when it disagrees or stays silent.
+- **SHIFT:** the computer's Shift key works as the DB-01's SHIFT. Hold it to light SHIFT and show the SHIFT layer,
+  click a step key to run its SHIFT function (BANK, PATTERN, SLOT, LAST STEP, CLEAR …), release to leave it.
+  Clicking the panel's SHIFT key still toggles the layer.
 - **Tempo:** the red display shows Live's BPM and is also its tempo control. Drag it up/down or scroll on it
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
 - **Sequencer:** 64 steps (4 bars × 16 keys) with per-step note, gate and on/off, plus TIE at 100 % gate.
   - Half-lit keys are active steps; a fully lit key is the playhead. A white ring marks the selected step.
-  - Click a key to toggle it, drag up/down to change the note, Shift-drag to change the gate, Alt-click to select.
+  - Click a key to toggle it, drag up/down to change the note, ⌘-drag to change the gate, Alt-click to select.
     The mouse wheel works on keys and encoders.
   - Eight patterns are saved in the Live Set, with page follow, length, rotate, octave, transpose, clear and
     copy/paste. The sequencer **generates its own notes** from Live's transport; it does not read or edit the DB-01's

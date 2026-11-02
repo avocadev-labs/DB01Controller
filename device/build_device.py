@@ -212,6 +212,11 @@ line(store, restore)
 panel = box("jsui", 20, 700, W, H, pres=[0, 0, W, H], filename=PANEL_JS, parameter_enable=0, border=0,
             numinlets=1, numoutlets=1, outlettype=[""], varname="panel")
 line(thisdevice, panel)
+# The computer's Shift key doubles as the DB-01's SHIFT; [modifiers] polls it and reports only changes.
+shift_poll = newobj("modifiers 30", 20, 670, 1, 5, ["int"] * 5, w=90)
+shift_key = newobj("prepend shiftkey", 120, 670, 1, 1, w=110)
+line(shift_poll, shift_key)
+line(shift_key, panel)
 
 # ================================================================== hidden Live parameters (same names as before)
 chan = numbox(20, "Channel", "MIDI Channel", 1, 16, 1, invisible=1)

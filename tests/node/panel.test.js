@@ -24,7 +24,8 @@ function panel() {
     return d;
 }
 const sent = (d) => d.out.map((o) => o.slice(1));
-const click = (d, xy, mods = {}) => d.ctx.onclick(xy[0], xy[1], 1, 0, mods.shift ? 1 : 0, 0, mods.option ? 1 : 0, 0);
+const click = (d, xy, mods = {}) => d.ctx.onclick(xy[0], xy[1], 1, mods.cmd ? 1 : 0, mods.shift ? 1 : 0, 0,
+    mods.option ? 1 : 0, 0);
 const release = (d, xy) => d.ctx.ondrag(xy[0], xy[1], 0);
 
 // ------------------------------------------------------------------ model
@@ -104,13 +105,13 @@ test('init observes Live\'s transport and tempo', () => {
     assert.equal(d.tasks.length, 1);
 });
 
-test('step keys keep the grid gestures: click toggles, drag = note, shift-drag = gate, alt-click selects', () => {
+test('step keys keep the grid gestures: click toggles, drag = note, cmd-drag = gate, alt-click selects', () => {
     const d = panel();
     click(d, key(5)); release(d, key(5));
     assert.deepEqual(sent(d).pop(), ['node', 'toggle', 5]);
     click(d, key(1)); d.ctx.ondrag(key(1)[0], key(1)[1] - 8, 1);
     assert.deepEqual(sent(d).pop(), ['node', 'dragnote', 1, 39]);
-    click(d, key(2), { shift: true }); d.ctx.ondrag(key(2)[0], key(2)[1] - 10, 1);
+    click(d, key(2), { cmd: true }); d.ctx.ondrag(key(2)[0], key(2)[1] - 10, 1);
     assert.deepEqual(sent(d).pop(), ['node', 'draggate', 2, 60]);
     click(d, key(15), { option: true });
     assert.deepEqual(sent(d).pop(), ['node', 'select', 15]);
@@ -126,6 +127,22 @@ test('SHIFT + BANK, then a step key picks bank C; SHIFT + CLEAR clears', () => {
     assert.equal(d.ctx.state.mode, '');
     click(d, AT.shift); d.paint(); click(d, key(8));
     assert.deepEqual(sent(d).pop(), ['node', 'clear']);
+});
+
+test('the computer Shift key is the SHIFT key: held = SHIFT layer, shift-click runs the SHIFT function', () => {
+    const d = panel();
+    d.msg('shiftkey', 1);
+    assert.equal(d.ctx.state.mode, 'shift');
+    d.msg('shiftkey', 0);
+    assert.equal(d.ctx.state.mode, '');
+    click(d, key(8), { shift: true });
+    assert.deepEqual(sent(d).pop(), ['node', 'clear']);
+    d.msg('shiftkey', 1);
+    click(d, key(14), { shift: true });
+    d.msg('shiftkey', 0);
+    assert.equal(d.ctx.state.mode, 'bank', 'releasing Shift keeps a picked mode open');
+    click(d, key(2));
+    assert.deepEqual(sent(d).pop(), ['bank', 2]);
 });
 
 test('PLAY: start, then pause, then continue; STOP while parked goes back to bar 1', () => {

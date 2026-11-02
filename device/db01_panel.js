@@ -386,6 +386,16 @@ function setTempo(bpm) {
     state.tempo = bpm;
 }
 
+/**
+ * The computer's Shift key (patcher [modifiers] poll) acts as the DB-01's SHIFT: held = SHIFT layer, released = off.
+ * @param on  1 while Shift is held
+ */
+function shiftkey(on) {
+    if (on && !state.mode) state.mode = "shift";
+    else if (!on && state.mode === "shift") state.mode = "";
+    mgraphics.redraw();
+}
+
 function frame() {
     if (song) observeTransport(transport, transport.playing, Number(song.get("current_song_time")[0]));
     expireTransport(transport, now());
@@ -989,12 +999,13 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
     drag = null;
     if (!h) return;
     var t = now();
+    if (shift && h.id === "key" && !state.mode) state.mode = "shift";   // a click can beat the next modifier poll
     state.pressAt[h.id === "key" ? "key" + h.arg : h.id] = t;
     if (h.id === "key") {
         if (state.mode) pressStepKey(h.arg);
         else if (option) toNode("select", h.arg);
         else drag = {id: "key", k: h.arg, y: y, note: state.cells[h.arg].note, gate: state.cells[h.arg].gate,
-            gateMode: !!shift, moved: false, last: null};
+            gateMode: !!cmd, moved: false, last: null};
     } else if (h.id === "play" || h.id === "stop" || h.id === "cont") {
         transportPress(h.id);
     } else if (h.id === "shift") {
@@ -1077,7 +1088,7 @@ function onwheel(x, y, wheelX, wheelY, cmd, shift, capslock, option, ctrl) {
         setEncoder(h.id, encoderValue(h.id) + dir * ENCODERS[h.id].step * (shift ? 10 : 1));
     } else if (h.id === "key" && !state.mode) {
         var cell = state.cells[h.arg];
-        if (shift) toNode("draggate", h.arg, clamp(cell.gate + dir * 5, MIN_GATE, TIE_GATE));
+        if (cmd) toNode("draggate", h.arg, clamp(cell.gate + dir * 5, MIN_GATE, TIE_GATE));
         else toNode("dragnote", h.arg, clamp(cell.note + dir, 0, 127));
     }
     mgraphics.redraw();
