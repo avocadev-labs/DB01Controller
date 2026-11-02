@@ -1,0 +1,117 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createController } = require('../../device/lib/controller');
+const C = require('../../device/lib/config');
+
+function rig() {
+    const out = [];
+    let timers = [];
+    const io = {
+        emit: (...a) => out.push(a),
+        setTimeout: (fn) => { timers.push(fn); return timers.length; },
+        clearTimeout: () => {},
+    };
+    const c = createController(io);
+    const runTimers = () => { const t = timers; timers = []; t.forEach((fn) => fn()); };
+    const sent = () => out.filter((m) => m[0] === 'midi').map((m) => m.slice(1));
+    const take = (sel) => out.filter((m) => m[0] === sel);
+    return { c, out, runTimers, sent, take };
+}
+
+test('nothing is transmitted while the device loads and restores parameters', () => {
+    const r = rig();
+    r.c.handle('ready');
+    r.c.handle('autopc', 1); r.c.handle('bank', 2); r.c.handle('ptn', 5); r.c.handle('mod', 64); r.c.handle('bend', 100);
+    r.c.handle('live', 1, 0, 'No Output', 'All Ins', 1, 0);
+    assert.deepEqual(r.sent(), []);
+    assert.deepEqual(r.take('live'), [], 'no routing change before arming');
+    assert.deepEqual(r.take('resync'), [['resync']], 'asks the patcher for cached parameter values');
+});
+
+test('after arming: auto routing of an unset track, auto PC, batched bytes', () => {
+    const r = rig();
+    r.c.handle('ready');
+    r.c.handle('live', 1, 0, 'No Output', 'All Ins', 1, 0);
+    r.c.handle('chan', 3);
+    r.runTimers();                                     // arm timer
+    assert.deepEqual(r.take('live'), [['live', 'route', 3]]);
+    r.c.handle('autopc', 1); r.c.handle('bank', 1); r.c.handle('ptn', 4);
+    r.runTimers();                                     // flush timer
+    assert.deepEqual(r.sent(), [[0xB2, 0, 0, 0xB2, 32, 1, 0xC2, 0, 0xB2, 0, 0, 0xB2, 32, 1, 0xC2, 4]]);
+});
+
+test('a track already routed elsewhere is left alone until ROUTE is pressed', () => {
+    const r = rig();
+    r.c.handle('ready');
+    r.c.handle('live', 1, 0, 'SYNTRX II', 'All Ins', 1, 0);
+    r.runTimers();
+    assert.deepEqual(r.take('live'), []);
+    r.c.handle('route');
+    assert.deepEqual(r.take('live'), [['live', 'route', 1]]);
+});
+
+test('grid edits rewrite the playback table, grid and Live Set state', () => {
+    const r = rig();
+    r.c.handle('page', 1);
+    r.out.length = 0;
+    r.c.handle('toggle', 2);                           // step 19 on page 2
+    assert.equal(r.c.state.sel, 18);
+    assert.deepEqual(r.take('coll'), [['coll', 'clear']], 'step 19 is beyond the 16-step length');
+    r.c.handle('len', 32);
+    assert.deepEqual(r.take('coll').slice(-1)[0], ['coll', 18, C.DEFAULT_NOTE, C.VELOCITY, 0.5]);
+    assert.deepEqual(r.take('modulo').slice(-1)[0], ['modulo', 32]);
+    r.c.handle('dragnote', 2, 55);
+    assert.equal(r.c.state.slots[0].steps[18].note, 55);
+    const grid = r.take('grid').filter((m) => m[1] === 'steps').slice(-1)[0];
+    assert.deepEqual(grid.slice(2 + 6, 2 + 9), [1, 55, 50]);
+    assert.ok(r.take('state').length >= 3);
+});
+
+test('restore loads saved patterns; slots, copy/paste and clear', () => {
+    const a = rig();
+    a.c.handle('toggle', 0); a.c.handle('note', 40);
+    const saved = a.take('state').slice(-1)[0][1];
+    const b = rig();
+    b.c.handle('restore', saved);
+    assert.equal(b.c.state.slots[0].steps[0].note, 40);
+    b.c.handle('copy'); b.c.handle('slot', 3); b.c.handle('paste');
+    assert.equal(b.c.state.slots[3].steps[0].on, true);
+    b.c.handle('clear');
+    assert.equal(b.c.state.slots[3].steps[0].on, false);
+    assert.equal(b.c.state.slots[0].steps[0].on, true);
+    b.c.handle('restore', 'garbage');
+    assert.equal(b.c.state.slots[0].steps[0].note, 40, 'unreadable state is ignored');
+});
+
+test('playhead follows pages; stopping Live clears it', () => {
+    const r = rig();
+    r.c.handle('len', 64);
+    r.c.handle('pos', 37);
+    assert.equal(r.c.state.page, 2);
+    r.c.handle('follow', 0);
+    r.c.handle('pos', 50);
+    assert.equal(r.c.state.page, 2);
+    r.c.handle('live', 1, 1, 'DB-01', 'All Ins', 1, 0);
+    assert.equal(r.c.state.pos, -1);
+});
+
+test('transport buttons drive Live; panic sends CC123 + centred bend once armed', () => {
+    const r = rig();
+    r.c.handle('play'); r.c.handle('stop'); r.c.handle('cont');
+    assert.deepEqual(r.take('live'), [['live', 'play'], ['live', 'stop'], ['live', 'cont']]);
+    r.c.handle('ready'); r.runTimers();
+    r.c.handle('panic'); r.runTimers();
+    assert.deepEqual(r.sent(), [[0xB0, 123, 0, 0xE0, 0, 0x40]]);
+});
+
+test('helper lines feed the status rows and the IN LED', () => {
+    const r = rig();
+    r.c.helperLine({ type: 'status', portPresent: true, portOffline: false, assigned: true, interface: 'DOREMiDi', interfaceOnline: true, returnPath: true });
+    r.c.helperLine({ type: 'midi', bytes: [0x91, 36, 127] });
+    r.c.helperLine({ type: 'clock', bpm: 124.5 });
+    assert.match(r.take('row4').slice(-1)[0][1], /clock 124\.5 BPM note C1 ch2/);
+    assert.ok(r.take('ledin').length >= 1);
+    r.c.helperGone();
+    assert.match(r.take('row1').slice(-1)[0][1], /helper not running/);
+});
