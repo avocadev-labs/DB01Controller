@@ -20,7 +20,7 @@ keys, and glossy MOD/BEND knobs.
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
 - **Sequencer:** 64 steps (4 bars × 16 keys) with per-step note, gate and on/off, plus TIE at 100 % gate.
-  - Half-lit keys are active steps; a fully lit key is the playhead. A white ring marks the selected step.
+  - Half-lit keys are active steps; a fully lit key is the playhead. The selected step is named in the step info.
   - Click an empty key to add a step (it turns on at the press). Click a lit key to select it, click the
     selected key again to remove it. Drag up/down to change the note, ⌘-drag to change the gate, Alt-click to select.
     Holding a key plays its note on the DB-01 for as long as you hold it (a note drag bends it along).

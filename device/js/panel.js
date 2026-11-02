@@ -687,12 +687,6 @@ function drawStepKeys(t) {
             : C.capOffEdge]]);
         circle(cx, by + BEZEL / 2 + press, r);
         g.fill();
-        if (k === state.meta.sel && !state.mode) {
-            setc(C.white);
-            g.set_line_width(1.4);
-            circle(cx, by + BEZEL / 2 + press, r + 1.8);
-            g.stroke();
-        }
         if (!inLen && !state.mode) {
             setc([0, 0, 0, 0.5]);
             roundRect(bx, by, BEZEL, BEZEL, 2);
