@@ -995,6 +995,21 @@ function pressStepKey(k) {
     state.mode = "";
 }
 
+// An empty step turns on at the press, so letting go can never take it away again. A lit step is selected by its
+// first click (the encoders then edit it) and removed by a click once it is already selected. Dragging only edits.
+function pressKey(k, y, gateMode) {
+    var cell = state.cells[k];
+    var added = !cell.on;
+    if (added) toNode("toggle", k);
+    drag = {id: "key", k: k, y: y, note: cell.note, gate: cell.gate, gateMode: gateMode, moved: false, last: null,
+        added: added, wasSelected: state.meta.sel === k};
+}
+
+function releaseKey(d) {
+    if (d.added) return;
+    toNode(d.wasSelected ? "toggle" : "select", d.k);
+}
+
 function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
     var h = findHit(x, y);
     drag = null;
@@ -1005,8 +1020,7 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
     if (h.id === "key") {
         if (state.mode) pressStepKey(h.arg);
         else if (option) toNode("select", h.arg);
-        else drag = {id: "key", k: h.arg, y: y, note: state.cells[h.arg].note, gate: state.cells[h.arg].gate,
-            gateMode: !!cmd, moved: false, last: null};
+        else pressKey(h.arg, y, !!cmd);
     } else if (h.id === "play" || h.id === "stop" || h.id === "cont") {
         transportPress(h.id);
     } else if (h.id === "shift") {
@@ -1065,7 +1079,7 @@ function ondrag(x, y, button, cmd, shift, capslock, option, ctrl) {
         return;
     }
     if (!button) {
-        if (!drag.moved) toNode("toggle", drag.k);
+        if (!drag.moved) releaseKey(drag);
         drag = null;
         return;
     }

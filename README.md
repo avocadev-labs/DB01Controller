@@ -21,7 +21,8 @@ keys, and glossy MOD/BEND knobs.
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
 - **Sequencer:** 64 steps (4 bars × 16 keys) with per-step note, gate and on/off, plus TIE at 100 % gate.
   - Half-lit keys are active steps; a fully lit key is the playhead. A white ring marks the selected step.
-  - Click a key to toggle it, drag up/down to change the note, ⌘-drag to change the gate, Alt-click to select.
+  - Click an empty key to add a step (it turns on at the press). Click a lit key to select it, click the
+    selected key again to remove it. Drag up/down to change the note, ⌘-drag to change the gate, Alt-click to select.
     The mouse wheel works on keys and encoders.
   - Eight patterns are saved in the Live Set, with page follow, length, rotate, octave, transpose, clear and
     copy/paste. The sequencer **generates its own notes** from Live's transport; it does not read or edit the DB-01's
