@@ -10,7 +10,6 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEVICE = os.path.join(ROOT, "device")
 W, H = 1130, 169
-INTERACTIVE = {"live.text", "live.tab", "live.numbox", "live.dial", "jsui"}
 
 failures = []
 
@@ -42,13 +41,18 @@ def emitted_selectors():
     return names
 
 
+def node_id(boxes):
+    return next(i for i, b in boxes.items() if b.get("text", "").startswith("node.script"))
+
+
+def panel_node_actions():
+    code = "console.log(JSON.stringify(require('./device/js/model').NODE_ACTIONS))"
+    return json.loads(subprocess.check_output(["node", "-e", code], cwd=ROOT))
+
+
 def main():
     p = load()
     boxes = {b["box"]["id"]: b["box"] for b in p["boxes"]}
-    kinds = [b["box"]["maxclass"] for b in p["boxes"]]
-    first_panel = kinds.index("panel")
-    check(all(k == "panel" for k in kinds[first_panel:]), "panels are last (drawn underneath)")
-
     bad = []
     for ln in p["lines"]:
         (src, out), (dst, inl) = ln["patchline"]["source"], ln["patchline"]["destination"]
@@ -59,21 +63,9 @@ def main():
     check(not bad, "every patchline uses an existing outlet and inlet" + (f": {bad[:4]}" if bad else ""))
 
     shown = [b for b in boxes.values() if b.get("presentation")]
-    outside = [b.get("text", b["maxclass"]) for b in shown
-               if b["presentation_rect"][0] < 0 or b["presentation_rect"][1] < 0
-               or b["presentation_rect"][0] + b["presentation_rect"][2] > W + 0.5
-               or b["presentation_rect"][1] + b["presentation_rect"][3] > H + 0.5]
-    check(not outside, f"everything fits the {W}×{H} device" + (f": {outside}" if outside else ""))
-
-    controls = [b for b in shown if b["maxclass"] in INTERACTIVE]
-    overlaps = []
-    for i, a in enumerate(controls):
-        ax, ay, aw, ah = a["presentation_rect"]
-        for b in controls[i + 1:]:
-            bx, by, bw, bh = b["presentation_rect"]
-            if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
-                overlaps.append((a.get("varname"), b.get("varname")))
-    check(not overlaps, "no two controls overlap" + (f": {overlaps}" if overlaps else ""))
+    check(len(shown) == 1 and shown[0]["maxclass"] == "jsui", "the jsui panel is the only presentation object")
+    check(shown[0]["presentation_rect"] == [0, 0, W, H], f"the panel fills the {W}×{H} device")
+    panel = shown[0]["id"]
 
     params = [b["saved_attribute_attributes"]["valueof"] for b in boxes.values() if "saved_attribute_attributes" in b]
     longs = [v["parameter_longname"] for v in params]
@@ -87,13 +79,23 @@ def main():
     routed = set(route.split()[1:])
     check(emitted_selectors() <= routed, "every message node emits is routed in the patcher")
 
-    sent = {t.split()[1] for t in texts if t.startswith("prepend ") and t.split()[1] not in {"set", "textcolor"}}
+    to_panel = {t.split()[1] for t in texts if t.startswith("prepend ")}
+    node_inputs = {ln["patchline"]["source"][0] for ln in p["lines"] if ln["patchline"]["destination"][0] == node_id(boxes)}
+    sent = {boxes[b]["text"].split()[1] for b in node_inputs if boxes[b].get("text", "").startswith("prepend ")}
     sent |= {b["text"] for b in boxes.values() if b["maxclass"] == "message"} - {"init"}
-    sent |= {"toggle", "select", "dragnote", "draggate", "live"}  # from db01grid.js and db01live.js
+    sent |= {"live"} | set(panel_node_actions())  # from db01live.js and the panel
     handled = controller_selectors()
     check(sent <= handled, "every message the patcher sends to node has a handler" + (f": {sorted(sent - handled)}" if not sent <= handled else ""))
 
-    for f in ("db01_node.js", "db01live.js", "db01grid.js"):
+    to_panel_sources = {ln["patchline"]["source"][0] for ln in p["lines"] if ln["patchline"]["destination"][0] == panel}
+    from_router = {boxes[b]["text"].split()[1] for b in to_panel_sources if boxes[b].get("text", "").startswith("prepend ")}
+    check({"ret", "row1", "dot4", "ledout", "ledin", "info", "warn"} <= from_router, "node's UI messages reach the panel")
+    echoes = {boxes[b]["text"].split()[2] for b in to_panel_sources if boxes[b].get("text", "").startswith("prepend param ")}
+    panel_route = next(t for t in texts if t.startswith("route ") and t.endswith(" node"))
+    check(set(panel_route.split()[1:-1]) == echoes, "every parameter the panel sets echoes back to it")
+    check(to_panel >= {"param"}, "parameter echoes are prefixed 'param'")
+
+    for f in ("db01_node.js", "db01live.js", "db01_panel.js"):
         check(any(f in t for t in texts) or any(b.get("filename") == f for b in boxes.values()), f"patcher references {f}")
         check(os.path.exists(os.path.join(DEVICE, f)), f"{f} exists next to the device")
 

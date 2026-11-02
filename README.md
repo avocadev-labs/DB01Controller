@@ -4,15 +4,32 @@ A Max for Live **MIDI Effect** for the Erica Synths **Bassline DB-01**. It sends
 that Avocado MIDI Identity creates. Identity forwards that port to the DOREMiDi USB–MIDI interface cabled to the
 DB-01.
 
-- **Sequencer:** 64 steps (4 pages × 16) with per-step note, gate and on/off, plus TIE at 100 % gate. It has eight
-  patterns saved in the Live Set, page follow, length, rotate, octave, transpose, clear and copy/paste. It
-  **generates its own notes** from Live's transport. It does not read or edit the DB-01's internal sequencer.
-- **DB-01 internal patterns:** Bank A–H and pattern 1–16, selected by Bank Select + Program Change (firmware 1.07+).
-- **Documented controls:** mod wheel, pitch bend and PANIC (All Notes Off). There are no Cutoff/Resonance/Drive/FM
-  knobs, because the firmware has no CCs for them (`docs/DB01_MIDI.md`).
-- **Transport:** large PLAY / STOP / CONT buttons drive Live. The DB-01 follows through Live's MIDI Sync.
-- **Status:** the port, the track's MIDI To, the DOREMiDi interface, and the return path (whatever arrives on the
-  interface's MIDI IN, including the clock tempo), plus OUT/IN activity LEDs.
+The whole device is one **hardware-style panel** drawn after the Bassline's own face. It has a red 7-segment display,
+SELECT/GATE and BACK/NOTE encoders, round SHIFT / ▷ / □ / ▷❙ keys, BAR ◂ ▸ and ±1 OCT keys, 16 translucent step
+keys, and glossy MOD/BEND knobs.
+
+- **Transport:** ▷ starts Live, pauses (stops in place) and resumes, like the DB-01's PLAY. □ stops; pressed again,
+  it returns to bar 1, like the DB-01's STOP. ▷❙ continues. The PLAY lamp is red while playing and blinks while
+  paused; the STOP lamp is red while stopped; an amber ring means the command was sent and Live hasn't confirmed it.
+  The DB-01 follows through Live's MIDI Sync. Next to Live's state the panel shows what the **DB-01 itself sends
+  back** on its MIDI OUT (Start/Stop, clock BPM): green when it confirms, amber when it disagrees or stays silent.
+- **Sequencer:** 64 steps (4 bars × 16 keys) with per-step note, gate and on/off, plus TIE at 100 % gate.
+  - Half-lit keys are active steps; a fully lit key is the playhead. A white ring marks the selected step.
+  - Click a key to toggle it, drag up/down to change the note, Shift-drag to change the gate, Alt-click to select.
+    The mouse wheel works on keys and encoders.
+  - Eight patterns are saved in the Live Set, with page follow, length, rotate, octave, transpose, clear and
+    copy/paste. The sequencer **generates its own notes** from Live's transport; it does not read or edit the DB-01's
+    internal sequencer.
+- **SHIFT layer:** SHIFT, then a step key, does what the legend under that key says:
+  - **Sequencer:** SEQ, FOLLOW, LAST STEP, ◂ ROT, ROT ▸, TRANSP −/+, SLOT.
+  - **Pattern tools:** CLEAR, COPY, PASTE, PANIC.
+  - **DB-01 patterns:** AUTO PC, SEND PC, BANK, PATTERN.
+  - BANK, PATTERN, SLOT and LAST STEP light the choices on the step keys, as on the DB-01.
+- **DB-01 internal patterns:** Bank A–H and pattern 1–16 by Bank Select + Program Change (firmware 1.07+).
+- **Documented controls:** mod wheel (CC1), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
+  knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
+- **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /
+  CLK lights. The arrows are the DB-01's own: ▼ is what this device sends to it, ▲ is what it sends back.
 
 ## Layout
 
@@ -21,11 +38,11 @@ DB-01.
 | `device/build_device.py` | Generates `DB-01.amxd` (and a `.maxpat` for diffing). **Edit this, never the patcher** |
 | `device/db01_node.js`, `device/lib/` | Node for Max: entry wiring; controller, pattern model, codec, status, MIDI bytes, constants (`config.js`) |
 | `device/db01live.js` | Max `js`: the track's routing and Live's transport through the Live API |
-| `device/db01grid.js` | Max `jsui`: the 16-step strip |
+| `device/js/model.js`, `device/js/panel.js` | The jsui panel: pure rules (7-segment text, transport lamps, DB-01 confirmation, SHIFT layer) and the drawing/input. Built into `device/db01_panel.js` (generated, ASCII) |
 | `helper/Sources/` | `db01-monitor`, a read-only Swift CoreMIDI helper (JSON lines on stdout) |
 | `tests/` | Helper unit tests, a listen-only helper smoke test, Node tests, patcher structure tests |
-| `scripts/preview_layout.py` | SVG preview of the panel layout (no Max needed) |
-| `docs/` | MIDI reference with sources (`DB01_MIDI.md`) and decisions (`DECISIONS.md`) |
+| `scripts/render_preview.js` | Draws the panel in a few states to `build/preview-*.png` (no Max needed) |
+| `docs/` | MIDI reference with sources (`DB01_MIDI.md`), capability matrix (`CAPABILITIES.md`), decisions (`DECISIONS.md`) |
 
 ## Commands
 
@@ -36,7 +53,7 @@ DB-01.
 | Build and install into Live's User Library | `./scripts/install.sh` |
 
 The device installs into `User Library/Presets/MIDI Effects/Max MIDI Effect/DB-01/`. The `.amxd` is unfrozen, so
-the `.js` files, `lib/` and `bin/db01-monitor` must stay next to it.
+`db01_node.js`, `db01live.js`, `db01_panel.js`, `lib/` and `bin/db01-monitor` must stay next to it.
 
 ## Setup
 
@@ -46,7 +63,7 @@ the `.js` files, `lib/` and `bin/db01-monitor` must stay next to it.
 3. On the DB-01, open SHIFT + CONFIG and set **CLK = MID** and **MIN** = the device's CH. For the RETURN row, set
    **MCK** on and cable the DB-01's MIDI OUT to the DOREMiDi's MIDI IN.
 4. Drop the device on a MIDI track. It routes MIDI To = DB-01 by itself when the track has no output yet;
-   otherwise press **ROUTE**.
+   otherwise press **ROUTE** (left of the panel).
 
 Avoid setting the track's **MIDI From** to the DOREMiDi. The DB-01's OUT/THRU would loop back into it, and the
 device warns about this.

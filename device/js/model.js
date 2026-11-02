@@ -1,0 +1,281 @@
+// model.js — rules and derived state for the DB-01 panel (jsui), as pure functions: no Max or Live calls, so
+// tests/node/panel.test.js runs it in node. build_device.py prepends it to panel.js. ES5 (Max's classic JS engine).
+// Facts and their sources: docs/DB01_MIDI.md, docs/CAPABILITIES.md.
+
+var STEP_KEYS = 16;
+var PAGES = 4;
+var BANKS = 8;
+var PATTERNS_PER_BANK = 16;
+var SLOTS = 8;
+var TIE_GATE = 100;
+var MIN_GATE = 5;
+var PENDING_TIMEOUT_MS = 800;       // a transport command Live hasn't confirmed by then has failed
+var RETURN_FRESH_MS = 1500;         // a DB-01 OUT report older than this no longer counts as "now"
+var NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+var BANK_NAMES = ["A", "B", "C", "D", "E", "F", "G", "H"];
+
+// SHIFT layer: what each step key does with SHIFT lit, printed under the key like the DB-01's own legends.
+// kind "act" = one node message, "mode" = the next step key picks a value, "toggle"/"step" = a parameter.
+var SHIFT_KEYS = [
+    {label: "SEQ", kind: "toggle", param: "seq"},
+    {label: "FOLLOW", kind: "toggle", param: "follow"},
+    {label: "LAST STEP", kind: "mode", mode: "last"},
+    {label: "◂ ROT", kind: "act", node: "left"},
+    {label: "ROT ▸", kind: "act", node: "right"},
+    {label: "TRANSP -", kind: "step", param: "transpose", by: -1},
+    {label: "TRANSP +", kind: "step", param: "transpose", by: 1},
+    {label: "SLOT", kind: "mode", mode: "slot"},
+    {label: "CLEAR", kind: "act", node: "clear"},
+    {label: "COPY", kind: "act", node: "copy"},
+    {label: "PASTE", kind: "act", node: "paste"},
+    {label: "PANIC", kind: "act", node: "panic"},
+    {label: "AUTO PC", kind: "toggle", param: "autopc"},
+    {label: "SEND PC", kind: "act", node: "sendpc"},
+    {label: "BANK", kind: "mode", mode: "bank"},
+    {label: "PATTERN", kind: "mode", mode: "ptn"}
+];
+// Every node selector the panel sends (the patcher test checks each has a controller handler).
+var NODE_ACTIONS = ["toggle", "select", "dragnote", "draggate", "left", "right", "octdown", "octup", "clear", "copy",
+    "paste", "panic", "sendpc", "route"];
+
+function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+// ------------------------------------------------------------------ notes and the 7-segment display
+
+/** Live's note naming (60 = C3). */
+function noteName(n) {
+    return NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2);
+}
+
+var SEGMENTS = {   // a b c d e f g
+    "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg", "6": "acdefg", "7": "abc",
+    "8": "abcdefg", "9": "abcdfg", "A": "abcefg", "b": "cdefg", "C": "adef", "c": "deg", "d": "bcdeg", "E": "adefg",
+    "F": "aefg", "G": "acdef", "H": "bcefg", "h": "cefg", "I": "ef", "J": "bcde", "L": "def", "n": "ceg", "o": "cdeg",
+    "P": "abefg", "r": "eg", "S": "acdfg", "t": "defg", "U": "bcdef", "u": "cde", "y": "bcdfg", "-": "g", "_": "d",
+    " ": ""
+};
+
+/**
+ * Splits text into three 7-segment cells. A '.' lights the previous cell's decimal point (used for sharps: "C.3").
+ * Letters the display can't draw fall back to their other case, then to blank.
+ * @param text  up to three drawable characters plus dots
+ * @return [{segs: "abc…", dp: bool}] × 3, right-aligned
+ */
+function segmentCells(text) {
+    var cells = [];
+    for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (ch === "." && cells.length) {
+            cells[cells.length - 1].dp = true;
+            continue;
+        }
+        var segs = SEGMENTS[ch];
+        if (segs === undefined) segs = SEGMENTS[ch.toLowerCase()];
+        if (segs === undefined) segs = SEGMENTS[ch.toUpperCase()];
+        cells.push({segs: segs === undefined ? "" : segs, dp: false});
+    }
+    while (cells.length < 3) cells.unshift({segs: "", dp: false});
+    return cells.slice(cells.length - 3);
+}
+
+function pad3(n) {
+    var s = String(n);
+    while (s.length < 3) s = " " + s;
+    return s;
+}
+
+/** A note as the display shows it: letter, '.' for sharp, octave ("C.3" = C#3; "C-2" fits too). */
+function noteDisplay(n) {
+    var name = NOTE_NAMES[((n % 12) + 12) % 12];
+    return name.charAt(0) + (name.length > 1 ? "." : "") + String(Math.floor(n / 12) - 2);
+}
+
+function gateDisplay(g) {
+    return g >= TIE_GATE ? "tIE" : "G" + (g < 10 ? " " : "") + g;
+}
+
+function patternDisplay(bank, ptn) {
+    return BANK_NAMES[bank] + (ptn < 9 ? "0" : "") + (ptn + 1);
+}
+
+function bendDisplay(v) {
+    return pad3(Math.round(v / 8192 * 99));
+}
+
+function tempoDisplay(bpm) {
+    return bpm > 0 ? pad3(Math.round(bpm)) : "---";
+}
+
+// ------------------------------------------------------------------ transport: one state, three sources
+
+/**
+ * Live's transport (observed through LiveAPI), the last command sent to Live (pending until Live confirms), and what
+ * the DB-01 itself reports on its MIDI OUT (the return path, when MCK is on and the OUT is cabled back).
+ */
+function createTransport() {
+    return {
+        known: false, playing: false, songTime: 0, pending: null, warning: "",
+        ret: {state: "", at: -1e12, clockBpm: 0, clockAt: -1e12, heard: false}
+    };
+}
+
+/**
+ * Feeds an observation of Live's transport.
+ * @return "start" (from the top: MIDI Start) | "continue" | "stop" | ""
+ */
+function observeTransport(t, playing, songTime) {
+    var event = "";
+    playing = !!playing;
+    if (t.known && playing && !t.playing) event = t.songTime < 1e-3 ? "start" : "continue";
+    else if (t.known && !playing && t.playing) event = "stop";
+    t.known = true;
+    t.playing = playing;
+    t.songTime = songTime;
+    if (t.pending && (t.pending.cmd === "stop" ? !playing : playing)) {
+        t.pending = null;
+        t.warning = "";
+    }
+    return event;
+}
+
+/** Records a command sent to Live: "start" | "continue" | "stop". */
+function commandTransport(t, cmd, now) {
+    t.pending = {cmd: cmd, at: now};
+    t.warning = "";
+}
+
+/** @return true when a command Live never confirmed has just expired */
+function expireTransport(t, now) {
+    if (t.pending && now - t.pending.at > PENDING_TIMEOUT_MS) {
+        t.warning = "LIVE DIDN'T " + (t.pending.cmd === "stop" ? "STOP" : "START");
+        t.pending = null;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Something the DB-01 sent back (from db01-monitor through node).
+ * @param kind   "transport" (value start|continue|stop) | "clock" (value BPM, or ≤ 0 when pulses stopped)
+ */
+function observeReturn(t, kind, value, now) {
+    t.ret.heard = true;
+    if (kind === "transport") {
+        t.ret.state = String(value);
+        t.ret.at = now;
+    } else if (kind === "clock") {
+        t.ret.clockBpm = value > 0 ? Number(value) : 0;
+        t.ret.clockAt = now;
+    }
+}
+
+/**
+ * @return "unknown" | "playing" | "paused" (stopped mid-song: PLAY continues) | "stopped" (at the top)
+ */
+function transportState(t) {
+    if (!t.known) return "unknown";
+    if (t.playing) return "playing";
+    return t.songTime > 1e-3 ? "paused" : "stopped";
+}
+
+/**
+ * The PLAY and STOP lamps. Like the DB-01, STOP is lit while stopped and PLAY while running.
+ * @return {play: "red"|"blink"|"pending"|"off", stop: "red"|"dim"|"off", source: "observed"|"commanded"|"none"}
+ */
+function lamps(t) {
+    if (t.pending) return {play: "pending", stop: t.pending.cmd === "stop" ? "pending" : "off", source: "commanded"};
+    var s = transportState(t);
+    if (s === "playing") return {play: "red", stop: "off", source: "observed"};
+    if (s === "paused") return {play: "blink", stop: "dim", source: "observed"};
+    return {play: "off", stop: s === "stopped" ? "red" : "off", source: s === "unknown" ? "none" : "observed"};
+}
+
+/**
+ * What the DB-01 itself confirms, kept apart from what Live does.
+ * @return {level: "confirmed"|"conflict"|"silent"|"none", text}
+ */
+function confirmation(t, now) {
+    var r = t.ret;
+    var clockLive = r.clockBpm > 0 && now - r.clockAt < RETURN_FRESH_MS * 4;
+    if (!r.heard) return {level: "none", text: "NO REPLY FROM DB-01 · ITS STATE IS ASSUMED"};
+    if (r.state === "stop" && t.playing && r.at > -1e12) {
+        return {level: "conflict", text: "DB-01 OUT SAYS STOP · LIVE IS PLAYING"};
+    }
+    if ((r.state === "start" || r.state === "continue") && !t.playing && !t.pending) {
+        return {level: "conflict", text: "DB-01 OUT SAYS " + r.state.toUpperCase() + " · LIVE IS STOPPED"};
+    }
+    if (r.state && now - r.at < RETURN_FRESH_MS) {
+        return {level: "confirmed", text: "DB-01 OUT: " + r.state.toUpperCase() + " ✓"};
+    }
+    if (clockLive) return {level: "confirmed", text: "DB-01 OUT CLOCK " + r.clockBpm.toFixed(1) + " BPM ✓"};
+    if (t.playing) return {level: "silent", text: "DB-01 OUT SILENT · CHECK CLK=MID / MCK"};
+    return {level: "confirmed", text: "DB-01 OUT: " + (r.state ? r.state.toUpperCase() : "IDLE") + " (LAST HEARD)"};
+}
+
+// ------------------------------------------------------------------ SHIFT layer
+
+/**
+ * What a step key press means in the current mode.
+ * @param mode   "" | "shift" | "last" | "slot" | "bank" | "ptn"
+ * @param key    0..15 on the visible page
+ * @param view   {page, bank, ptn, slot, transpose, seq, follow, autopc}
+ * @return {param, value} | {node: [selector, args…]} | {mode} | {} (nothing)
+ */
+function stepKeyAction(mode, key, view) {
+    if (mode === "last") return {param: "len", value: view.page * STEP_KEYS + key + 1};
+    if (mode === "slot") return key < SLOTS ? {param: "slot", value: key} : {};
+    if (mode === "bank") return key < BANKS ? {param: "bank", value: key} : {};
+    if (mode === "ptn") return {param: "ptn", value: key};
+    if (mode !== "shift") return {node: ["toggle", key]};
+    var f = SHIFT_KEYS[key];
+    if (f.kind === "act") return {node: [f.node]};
+    if (f.kind === "mode") return {mode: f.mode};
+    if (f.kind === "toggle") return {param: f.param, value: view[f.param] ? 0 : 1};
+    return {param: f.param, value: clamp(view[f.param] + f.by, -24, 24)};
+}
+
+/** The lit state of each step key in a picking mode (value picked = full, choices = dim). */
+function modeLights(mode, view) {
+    var out = [];
+    for (var k = 0; k < STEP_KEYS; k++) {
+        var on = 0;
+        if (mode === "bank") on = k === view.bank ? 1 : k < BANKS ? 0.3 : 0;
+        else if (mode === "slot") on = k === view.slot ? 1 : k < SLOTS ? 0.3 : 0;
+        else if (mode === "ptn") on = k === view.ptn ? 1 : 0.3;
+        else if (mode === "last") on = view.page * STEP_KEYS + k < view.length ? 0.3 : 0;
+        else if (mode === "shift") on = 0.12;
+        out.push(on);
+    }
+    return out;
+}
+
+/** The display text while a picking mode waits for a step key. */
+function modeDisplay(mode, view) {
+    if (mode === "bank") return "b" + BANK_NAMES[view.bank] + " ";
+    if (mode === "ptn") return patternDisplay(view.bank, view.ptn);
+    if (mode === "slot") return "SL" + (view.slot + 1);
+    if (mode === "last") return "L" + (view.length < 10 ? " " : "") + view.length;
+    return "";
+}
+
+/**
+ * Which label the display's caption shows, so the 3 digits are never ambiguous.
+ */
+function displayCaption(kind) {
+    return {tempo: "LIVE BPM", note: "STEP NOTE", gate: "STEP GATE", len: "LAST STEP", pattern: "DB-01 PATTERN",
+        bank: "DB-01 BANK", slot: "DEVICE SLOT", transpose: "TRANSPOSE", mod: "MOD CC1", bend: "BEND %",
+        page: "BAR"}[kind] || "";
+}
+
+if (typeof module !== "undefined") {
+    module.exports = {
+        SHIFT_KEYS: SHIFT_KEYS, NODE_ACTIONS: NODE_ACTIONS, noteName: noteName, segmentCells: segmentCells,
+        noteDisplay: noteDisplay, gateDisplay: gateDisplay, patternDisplay: patternDisplay, bendDisplay: bendDisplay,
+        tempoDisplay: tempoDisplay, createTransport: createTransport, observeTransport: observeTransport,
+        commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
+        transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
+        modeLights: modeLights, modeDisplay: modeDisplay, displayCaption: displayCaption
+    };
+}

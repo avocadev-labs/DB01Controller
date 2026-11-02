@@ -175,12 +175,15 @@ function createController(io) {
         },
     };
 
-    /** Lines from db01-monitor (already parsed JSON). */
+    /**
+     * Lines from db01-monitor (already parsed JSON). Return-path events also go to the panel as 'ret', which shows them
+     * as the DB-01's own report beside Live's transport (clock bpm -1 = pulses stopped).
+     */
     function helperLine(line) {
         if (line.type === 'status') S.helper = line;
-        else if (line.type === 'midi') { S.monitor.last = notes.describe(line.bytes); flash('ledin'); }
-        else if (line.type === 'clock') S.monitor.clockBpm = line.bpm;
-        else if (line.type === 'transport') S.monitor.last = `DB-01 OUT ${line.state}`;
+        else if (line.type === 'midi') { S.monitor.last = notes.describe(line.bytes); flash('ledin'); emit('ret', 'midi', ...line.bytes); }
+        else if (line.type === 'clock') { S.monitor.clockBpm = line.bpm; emit('ret', 'clock', line.bpm === null ? -1 : line.bpm); }
+        else if (line.type === 'transport') { S.monitor.last = `DB-01 OUT ${line.state}`; emit('ret', 'transport', line.state); }
         drawStatus();
     }
 

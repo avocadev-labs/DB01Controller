@@ -1,0 +1,742 @@
+// panel.js — the DB-01 hardware panel (jsui, mgraphics): the whole device face, drawn after the Bassline's own panel
+// (black case, red 7-segment display, round grey transport keys, 16 translucent step keys, SELECT/GATE + BACK/NOTE
+// encoders, BAR keys). build_device.py prepends model.js.
+// In:  node's UI messages (steps, view, set_*, info, row1-4, dot1-4, warn, ledout, ledin, ret), "param <name> <value>"
+//      echoes of the hidden Live parameters, and a bang from live.thisdevice.
+// Out: "<param> <value>" -> the hidden Live parameters (which echo back and reach node), "node <selector> …" -> node.
+// Transport is observed here through LiveAPI: Live's MIDI Sync is what reaches the DB-01, so Live's state is the one
+// state; what the DB-01 reports on its MIDI OUT (the return path) is shown beside it, never mixed into it.
+autowatch = 0;
+inlets = 1;
+outlets = 1;
+mgraphics.init();
+mgraphics.relative_coords = 0;
+mgraphics.autofill = 0;
+
+var VW = 1130;          // design size; the drawing scales to the box
+var VH = 169;
+var FRAME_MS = 33;
+var PRESS_MS = 140;
+var FLASH_MS = 160;
+var DISPLAY_MS = 1500;
+var DRAG_START_PX = 3;
+var PX_PER_SEMITONE = 4;
+var ENCODER_DRAG_PX = 3;    // vertical pixels per encoder unit
+var KEY_X = 270;            // first step key
+var KEY_PITCH = 40;
+var KEY_Y = 104;
+var BEZEL = 32;
+
+var C = {
+    shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
+    dim: [0.47, 0.47, 0.5, 1], faint: [0.30, 0.30, 0.32, 1], white: [0.95, 0.95, 0.96, 1],
+    red: [1.0, 0.18, 0.12, 1], redGlow: [1.0, 0.12, 0.06, 1], amber: [1.0, 0.62, 0.15, 1],
+    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1], bezelTop: [0.80, 0.80, 0.82, 1],
+    bezelBottom: [0.56, 0.56, 0.58, 1], capOff: [0.40, 0.40, 0.42, 1], capOffEdge: [0.20, 0.20, 0.21, 1],
+    grey: [0.55, 0.55, 0.57, 1]
+};
+
+var state = {
+    ready: false, tempo: 120, mode: "", cells: [], meta: {page: 0, length: 16, sel: -1, pos: -1, first: 0},
+    params: {slot: 0, page: 0, follow: 1, seq: 1, transpose: 0, chan: 1, bank: 0, ptn: 0, autopc: 0, mod: 0,
+        bend: 0, note: 48, gate: 50, len: 16},
+    rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
+    outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9}
+};
+for (var c0 = 0; c0 < STEP_KEYS; c0++) state.cells.push({on: 0, note: 48, gate: 50});
+var transport = createTransport();
+var song = null;
+var hits = [];
+var drag = null;
+var geom = {scale: 1, ox: 0, oy: 0};   // panel scale and offset inside the box
+
+function now() {
+    return new Date().getTime();
+}
+
+function send() {
+    outlet(0, arrayfromargs(arguments));
+}
+
+function toNode() {
+    outlet(0, ["node"].concat(arrayfromargs(arguments)));
+}
+
+function show(kind, text) {
+    state.display = {text: text, kind: kind, at: now()};
+}
+
+// ================================================================== inputs
+
+// live.thisdevice: the Live API is ready.
+function bang() {
+    if (state.ready) return;
+    state.ready = true;
+    song = new LiveAPI(onSong, "live_set");
+    song.property = "is_playing";
+    var tempoApi = new LiveAPI(onTempo, "live_set");
+    tempoApi.property = "tempo";
+    var frameTask = new Task(frame, this);
+    frameTask.interval = FRAME_MS;
+    frameTask.repeat();
+}
+
+function onSong(args) {
+    if (args[0] !== "is_playing") return;
+    observeTransport(transport, args[1] === 1, transport.songTime);
+    mgraphics.redraw();
+}
+
+function onTempo(args) {
+    if (args[0] === "tempo") state.tempo = Number(args[1]);
+}
+
+function frame() {
+    if (song) observeTransport(transport, transport.playing, Number(song.get("current_song_time")[0]));
+    expireTransport(transport, now());
+    mgraphics.redraw();
+}
+
+// node -> grid
+function steps() {
+    var a = arrayfromargs(arguments);
+    for (var k = 0; k < STEP_KEYS && k * 3 + 2 < a.length; k++) state.cells[k] = {on: a[k * 3], note: a[k * 3 + 1], gate: a[k * 3 + 2]};
+    mgraphics.redraw();
+}
+
+function anything() {
+    var a = arrayfromargs(arguments);
+    var sel = messagename;
+    if (sel === "view") {
+        state.meta = {page: a[0], length: a[1], sel: a[2], pos: a[3], first: a[4]};
+    } else if (/^row[1-4]$/.test(sel)) {
+        state.rows[Number(sel.charAt(3)) - 1] = a.join(" ");
+    } else if (/^dot[1-4]$/.test(sel)) {
+        state.dots[Number(sel.charAt(3)) - 1] = [a[0], a[1], a[2], 1];
+    } else if (sel === "warn") {
+        state.warn = a.join(" ");
+    } else if (sel === "info") {
+        state.info = a.join(" ");
+    } else if (sel === "ledout" && a[0] > 0.5) {
+        state.outAt = now();
+    } else if (sel === "ledin" && a[0] > 0.5) {
+        state.inAt = now();
+    } else if (/^set_(note|gate|len|page)$/.test(sel)) {
+        state.params[sel === "set_page" ? "page" : sel.slice(4)] = a[0];
+    }
+    mgraphics.redraw();
+}
+
+/**
+ * What the DB-01 sent back on its MIDI OUT (db01-monitor -> node).
+ * @param kind  transport (start|continue|stop) | clock (BPM, ≤ 0 = pulses stopped) | midi (bytes)
+ */
+function ret(kind, value) {
+    observeReturn(transport, kind, value, now());
+    state.inAt = now();
+}
+
+var PARAM_DISPLAY = {
+    note: function (v) { return ["note", noteDisplay(v)]; },
+    gate: function (v) { return ["gate", gateDisplay(v)]; },
+    len: function (v) { return ["len", "L" + (v < 10 ? " " : "") + v]; },
+    bank: function (v) { return ["pattern", patternDisplay(v, state.params.ptn)]; },
+    ptn: function (v) { return ["pattern", patternDisplay(state.params.bank, v)]; },
+    slot: function (v) { return ["slot", "SL" + (v + 1)]; },
+    transpose: function (v) { return ["transpose", "t" + (v < 0 ? "-" : " ") + Math.abs(v)]; },
+    mod: function (v) { return ["mod", String(Math.round(v))]; },
+    bend: function (v) { return ["bend", bendDisplay(v)]; },
+    page: function (v) { return ["page", "br" + (v + 1)]; }
+};
+
+// Echo of a hidden Live parameter (click, automation or recall).
+function param(name, value) {
+    state.params[name] = value;
+    if (state.ready && PARAM_DISPLAY[name]) {
+        var d = PARAM_DISPLAY[name](value);
+        show(d[0], d[1]);
+    }
+    mgraphics.redraw();
+}
+
+// ================================================================== drawing helpers
+
+function setc(c, alpha) {
+    mgraphics.set_source_rgba(c[0], c[1], c[2], (c[3] === undefined ? 1 : c[3]) * (alpha === undefined ? 1 : alpha));
+}
+
+function mix(a, b, k) {
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, 1];
+}
+
+function gradient(p, stops) {
+    for (var i = 0; i < stops.length; i++) {
+        var c = stops[i][1];
+        p.add_color_stop_rgba(stops[i][0], c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]);
+    }
+    mgraphics.set_source(p);
+}
+
+function linear(x1, y1, x2, y2, stops) {
+    gradient(mgraphics.pattern_create_linear(x1, y1, x2, y2), stops);
+}
+
+function radial(cx, cy, r0, r1, stops) {
+    gradient(mgraphics.pattern_create_radial(cx, cy, r0, cx, cy, r1), stops);
+}
+
+function roundRect(x, y, w, h, r) {
+    mgraphics.rectangle_rounded(x, y, w, h, r * 2, r * 2);
+}
+
+function circle(cx, cy, r) {
+    mgraphics.ellipse(cx - r, cy - r, r * 2, r * 2);
+}
+
+function text(str, x, y, size, color, align, font) {
+    var g = mgraphics;
+    g.select_font_face(font || "Arial Bold");
+    g.set_font_size(size);
+    var w = g.text_measure(str)[0];
+    setc(color);
+    g.move_to(align === "center" ? x - w / 2 : align === "right" ? x - w : x, y);
+    g.show_text(str);
+    return w;
+}
+
+function glow(cx, cy, r, color, strength) {
+    radial(cx, cy, 0, r, [[0, [color[0], color[1], color[2], 0.55 * strength]],
+        [0.45, [color[0], color[1], color[2], 0.2 * strength]], [1, [color[0], color[1], color[2], 0]]]);
+    circle(cx, cy, r);
+    mgraphics.fill();
+}
+
+function led(cx, cy, r, color, on) {
+    if (on > 0) glow(cx, cy, r * 3, color, on);
+    radial(cx - r * 0.3, cy - r * 0.3, 0, r * 1.4, [[0, on > 0 ? mix(color, C.white, 0.5) : [0.2, 0.2, 0.22, 1]],
+        [1, on > 0 ? mix(color, [0, 0, 0, 1], 1 - on * 0.85) : [0.06, 0.06, 0.07, 1]]]);
+    circle(cx, cy, r);
+    mgraphics.fill();
+}
+
+function hit(id, x, y, w, h, arg) {
+    hits.push({id: id, x: x, y: y, w: w, h: h, arg: arg});
+}
+
+function pressed(id, t) {
+    return t - (state.pressAt[id] || -1e9) < PRESS_MS;
+}
+
+// A small round grey key like the DB-01's SHIFT/PLAY/STOP/REC/BAR keys; lit = how strongly its lamp glows.
+function roundKey(id, cx, cy, symbol, label, lit, color, t) {
+    var g = mgraphics;
+    var press = pressed(id, t) ? 1 : 0;
+    if (lit > 0) glow(cx, cy, 15, color, lit);
+    setc([0, 0, 0, 0.6]);
+    circle(cx, cy + 1.2, 7.5);
+    g.fill();
+    var top = lit > 0 ? mix(C.capOff, mix(color, C.white, 0.35), lit) : [0.50, 0.50, 0.52, 1];
+    var bottom = lit > 0 ? mix([0.25, 0.25, 0.27, 1], color, lit) : [0.27, 0.27, 0.29, 1];
+    radial(cx - 2, cy - 2.5 + press, 0.5, 10, [[0, top], [1, bottom]]);
+    circle(cx, cy + press, 7 - press * 0.4);
+    g.fill();
+    if (symbol) drawSymbol(symbol, cx, cy + 15.5);
+    if (label) text(label, cx, cy + (symbol ? 25 : 16), 5.2, C.legend, "center");
+    hit(id, cx - 10, cy - 10, 20, 20);
+}
+
+// Panel legends drawn as shapes (the DB-01 prints ▷ □ ○ and ◂ ▸ under its keys).
+function drawSymbol(symbol, cx, cy) {
+    var g = mgraphics;
+    setc(C.legend);
+    g.set_line_width(0.9);
+    if (symbol === "play" || symbol === "cont") {
+        var x0 = symbol === "cont" ? cx - 4.5 : cx - 2.5;
+        g.move_to(x0, cy - 3);
+        g.line_to(x0 + 5, cy);
+        g.line_to(x0, cy + 3);
+        g.close_path();
+        g.stroke();
+        if (symbol === "cont") {
+            g.move_to(cx + 3, cy - 3);
+            g.line_to(cx + 3, cy + 3);
+            g.stroke();
+        }
+    } else if (symbol === "stop") {
+        g.rectangle(cx - 2.8, cy - 2.8, 5.6, 5.6);
+        g.stroke();
+    } else if (symbol === "left" || symbol === "right") {
+        var d = symbol === "left" ? -1 : 1;
+        g.move_to(cx - d * 2, cy - 2.5);
+        g.line_to(cx + d * 2, cy);
+        g.line_to(cx - d * 2, cy + 2.5);
+        g.close_path();
+        g.fill();
+    } else if (symbol === "shift") {
+        g.rectangle(cx - 9, cy - 4, 18, 8);
+        g.stroke();
+        text("SHIFT", cx, cy + 2, 4.6, C.legend, "center");
+    }
+}
+
+// A glossy black dome knob with a white pointer and a printed tick scale, like the DB-01's.
+function dome(id, cx, cy, r, value01, label, sub, t) {
+    var g = mgraphics;
+    setc(C.faint);
+    for (var i = 0; i <= 10; i++) {
+        var a = (0.75 + 1.5 * i / 10) * Math.PI;
+        g.set_line_width(i % 5 === 0 ? 1.1 : 0.7);
+        g.move_to(cx + Math.cos(a) * (r + 2.5), cy + Math.sin(a) * (r + 2.5));
+        g.line_to(cx + Math.cos(a) * (r + (i % 5 === 0 ? 5.5 : 4.5)), cy + Math.sin(a) * (r + (i % 5 === 0 ? 5.5 : 4.5)));
+        g.stroke();
+    }
+    setc([0, 0, 0, 0.7]);
+    circle(cx, cy + 2, r);
+    g.fill();
+    radial(cx - r * 0.35, cy - r * 0.45, 0.5, r * 1.3, [[0, [0.40, 0.40, 0.43, 1]], [0.35, [0.12, 0.12, 0.13, 1]],
+        [1, [0.02, 0.02, 0.025, 1]]]);
+    circle(cx, cy, r);
+    g.fill();
+    setc([1, 1, 1, 0.18]);       // the specular highlight of a glossy dome
+    g.ellipse(cx - r * 0.55, cy - r * 0.75, r * 0.7, r * 0.38);
+    g.fill();
+    var a0 = (0.75 + 1.5 * clamp(value01, 0, 1)) * Math.PI;
+    setc(C.white);
+    g.set_line_width(2);
+    g.set_line_cap("round");
+    g.move_to(cx + Math.cos(a0) * r * 0.35, cy + Math.sin(a0) * r * 0.35);
+    g.line_to(cx + Math.cos(a0) * (r - 2), cy + Math.sin(a0) * (r - 2));
+    g.stroke();
+    text(label, cx, cy + r + 13, 5.6, C.legend, "center");
+    if (sub) text(sub, cx, cy + r + 20, 4.6, C.dim, "center");
+    hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
+}
+
+// One 7-segment digit cell (segments a-g + decimal point).
+function segmentDigit(x, y, w, h, cell, color) {
+    var g = mgraphics;
+    var t = Math.max(2, w * 0.17), m = h / 2;
+    var bars = {
+        a: [x + t, y, w - 2 * t, t], d: [x + t, y + h - t, w - 2 * t, t], g: [x + t, y + m - t / 2, w - 2 * t, t],
+        f: [x, y + t * 0.6, t, m - t], b: [x + w - t, y + t * 0.6, t, m - t],
+        e: [x, y + m + t * 0.4, t, m - t], c: [x + w - t, y + m + t * 0.4, t, m - t]
+    };
+    for (var s in bars) {
+        var on = cell.segs.indexOf(s) >= 0;
+        var b = bars[s];
+        if (on) {
+            setc(color, 0.35);
+            roundRect(b[0] - 1, b[1] - 1, b[2] + 2, b[3] + 2, t / 2 + 1);
+            g.fill();
+        }
+        setc(on ? color : C.segOff);
+        roundRect(b[0], b[1], b[2], b[3], t / 2);
+        g.fill();
+    }
+    setc(cell.dp ? color : C.segOff);
+    circle(x + w + t * 0.9, y + h - t / 2, t / 2);
+    g.fill();
+}
+
+function sevenSegment(x, y, cw, ch, str, color) {
+    var cells = segmentCells(str);
+    setc([0.02, 0, 0, 1]);
+    roundRect(x - 6, y - 5, cells.length * (cw + cw * 0.45) + 8, ch + 10, 3);
+    mgraphics.fill();
+    for (var i = 0; i < cells.length; i++) segmentDigit(x + i * (cw + cw * 0.45), y, cw, ch, cells[i], color);
+}
+
+// ================================================================== sections
+
+function drawShell() {
+    var g = mgraphics;
+    linear(0, 0, 0, VH, [[0, C.shellTop], [1, C.shellBottom]]);
+    roundRect(0.5, 0.5, VW - 1, VH - 1, 6);
+    g.fill();
+    setc([1, 1, 1, 0.07]);
+    g.set_line_width(1);
+    g.move_to(8, 1.2);
+    g.line_to(VW - 8, 1.2);
+    g.stroke();
+    setc([0.28, 0.28, 0.3, 1]);
+    roundRect(0.5, 0.5, VW - 1, VH - 1, 6);
+    g.stroke();
+    // section rules, like the panel's printed groups
+    setc([1, 1, 1, 0.06]);
+    g.move_to(264, 10);
+    g.line_to(264, VH - 10);
+    g.move_to(916, 10);
+    g.line_to(916, VH - 10);
+    g.stroke();
+}
+
+function drawIdentity(t) {
+    text("DB-01", 12, 22, 17, C.white, "left");
+    text("BASSLINE  ·  ERICA SYNTHS", 12, 31, 5.4, C.dim, "left");
+    text("via Avocado MIDI Identity", 160, 22, 5, C.dim, "left");
+    for (var k = 0; k < 4; k++) {
+        var y = 44 + k * 12;
+        led(15, y - 2, 2.4, state.dots[k], 0.9);
+        var row = state.rows[k] || "…";
+        text(row.length > 46 ? row.slice(0, 45) + "…" : row, 22, y, 5.6, C.legend, "left");
+    }
+    if (state.warn) text(state.warn.length > 52 ? state.warn.slice(0, 51) + "…" : state.warn, 12, 98, 5.2,
+        C.amber, "left");
+    // channel + ROUTE
+    text("CH", 12, 118, 5.6, C.dim, "left");
+    roundKey("chdown", 34, 116, "left", "", 0, C.amber, t);
+    text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
+    roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
+    roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
+    text("sets this track's MIDI To = DB-01", 104, 119, 4.8, C.dim, "left");
+    text("CLICK ON/OFF · DRAG ↕ NOTE · SHIFT-DRAG GATE · ALT-CLICK SELECT", 12, 148, 4.6, C.dim,
+        "left");
+    text("SHIFT KEY + STEP KEY = THE LEGEND UNDER IT", 12, 156, 4.6, C.dim, "left");
+}
+
+// The jack legends along the top edge. The arrows are the DB-01's own: ▼ into it, ▲ out of it.
+function drawLegends(t) {
+    var items = [
+        ["▼ MIDI IN", C.amber, Math.max(0, 1 - (t - state.outAt) / FLASH_MS), "what this device sends"],
+        ["▲ MIDI OUT", C.green, Math.max(0, 1 - (t - state.inAt) / FLASH_MS), "what the DB-01 sends back"],
+        ["CLK", C.red, transport.ret.clockBpm > 0 ? 0.8 : 0, "DB-01 OUT clock heard"]
+    ];
+    for (var i = 0; i < items.length; i++) {
+        var x = 282 + i * 92;
+        led(x, 9, 2.2, items[i][1], items[i][2]);
+        text(items[i][0], x + 6, 11, 5.4, C.legend, "left");
+        text(items[i][3], x + 6, 18, 4.4, C.dim, "left");
+    }
+    text("B A S S L I N E", 760, 16, 9, C.legend, "center");
+}
+
+function drawTransportText(t) {
+    var l = lamps(transport);
+    var s = transportState(transport);
+    var word = l.play === "pending" ? (transport.pending.cmd === "stop" ? "STOPPING" : "STARTING")
+        : {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
+    var colour = l.play === "pending" ? C.amber : s === "playing" ? C.red : s === "paused" ? [0.9, 0.35, 0.25, 1] : C.legend;
+    text(word, 276, 42, 10, colour, "left");
+    text(l.source === "commanded" ? "SENT TO LIVE · WAITING" : l.source === "observed"
+        ? "LIVE TRANSPORT · OBSERVED" : "NO TRANSPORT YET", 276, 51, 4.9, C.dim, "left");
+    var conf = confirmation(transport, t);
+    var cc = conf.level === "confirmed" ? C.green : conf.level === "none" ? C.dim : C.amber;
+    text(conf.text, 276, 60, 4.9, cc, "left");
+    if (transport.warning) text(transport.warning, 276, 69, 4.9, C.amber, "left");
+    else text("DB-01 FOLLOWS ONLY WITH CLK = MID (SHIFT+CONFIG)", 276, 69, 4.4, C.dim, "left");
+}
+
+function drawDisplay(t) {
+    var d = state.display;
+    var kind = "tempo", str = tempoDisplay(state.tempo);
+    if (state.mode && state.mode !== "shift") {
+        str = modeDisplay(state.mode, displayView());
+        kind = {bank: "bank", ptn: "pattern", slot: "slot", last: "len"}[state.mode];
+    } else if (t - d.at < DISPLAY_MS) {
+        str = d.text;
+        kind = d.kind;
+    }
+    sevenSegment(462, 30, 17, 30, str, C.red);
+    text(displayCaption(kind), 497, 77, 5, C.dim, "center");
+}
+
+function drawEncoders(t) {
+    var cell = state.meta.sel >= 0 ? state.cells[state.meta.sel] : null;
+    var gate = cell ? cell.gate : state.params.gate, note = cell ? cell.note : state.params.note;
+    dome("enc-gate", 572, 46, 14, (gate - MIN_GATE) / (TIE_GATE - MIN_GATE), "SELECT/GATE", gate >= TIE_GATE ? "TIE"
+        : gate + "%", t);
+    dome("enc-note", 630, 46, 14, note / 127, "BACK/NOTE", noteName(note), t);
+}
+
+function drawStepInfo() {
+    var x = 672;
+    text(state.info || "STEP --", x, 38, 6.4, C.white, "left");
+    var p = state.params;
+    text("DEVICE SLOT " + (p.slot + 1) + "/8   LEN " + state.meta.length + "   TRANSP " + (p.transpose > 0 ? "+" : "")
+        + p.transpose, x, 49, 5.2, C.legend, "left");
+    text("SEQ " + (p.seq ? "ON" : "OFF") + "   FOLLOW " + (p.follow ? "ON" : "OFF") + "   DB-01 PTN "
+        + patternDisplay(p.bank, p.ptn) + (p.autopc ? " AUTO" : ""), x, 59, 5.2, C.legend, "left");
+    var lit = p.seq ? (transport.playing ? "STEP LIGHTS = NOTES THIS DEVICE SENDS" : "SEQUENCER READY")
+        : "SEQUENCER OFF · TRACK MIDI ONLY";
+    text(lit, x, 69, 4.8, p.seq && transport.playing ? C.green : C.dim, "left");
+    text("NOT THE DB-01'S INTERNAL SEQUENCER", x, 77, 4.4, C.dim, "left");
+}
+
+function keyCenter(k) {
+    return KEY_X + k * KEY_PITCH + KEY_PITCH / 2;
+}
+
+function drawKeyRow(t) {
+    var l = lamps(transport);
+    var blink = (Math.floor(t / 400) % 2) ? 1 : 0.25;
+    roundKey("shift", keyCenter(0), 90, "shift", "", state.mode ? 1 : 0, C.amber, t);
+    roundKey("play", keyCenter(1), 90, "play", "", l.play === "red" ? 1 : l.play === "blink" ? blink * 0.8
+        : l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.play === "pending" ? C.amber : C.red, t);
+    roundKey("stop", keyCenter(2), 90, "stop", "", l.stop === "red" ? 1 : l.stop === "dim" ? 0.35
+        : l.stop === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.stop === "pending" ? C.amber : C.red, t);
+    roundKey("cont", keyCenter(3), 90, "cont", "", 0, C.red, t);
+    // bar LEDs: the page shown (lit) and the bar playing (blinks, like the DB-01's BAR keys)
+    var playingPage = state.meta.pos >= 0 ? Math.floor((state.meta.first + state.meta.pos) / STEP_KEYS) : -1;
+    var pages = Math.ceil(state.meta.length / STEP_KEYS);
+    for (var p = 0; p < PAGES; p++) {
+        var x = keyCenter(6) + p * 22;
+        var on = p === state.meta.page ? 1 : p === playingPage && transport.playing ? blink : p < pages ? 0.15 : 0;
+        led(x, 87, 2.6, C.red, on);
+        text(String(p + 1), x, 97, 5, p < pages ? C.legend : C.faint, "center");
+        hit("bar", x - 9, 80, 18, 20, p);
+    }
+    text("BAR", keyCenter(6) + 33, 104, 4.6, C.dim, "center");
+    roundKey("barleft", keyCenter(12), 90, "left", "", 0, C.red, t);
+    roundKey("barright", keyCenter(13), 90, "right", "", 0, C.red, t);
+    text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 107, 5, C.legend, "center");
+    roundKey("octdown", keyCenter(14), 90, "", "-1 OCT", 0, C.red, t);
+    roundKey("octup", keyCenter(15), 90, "", "+1 OCT", 0, C.red, t);
+}
+
+function drawStepKeys(t) {
+    var g = mgraphics;
+    var lights = state.mode ? modeLights(state.mode, displayView()) : null;
+    for (var k = 0; k < STEP_KEYS; k++) {
+        var cx = keyCenter(k), bx = cx - BEZEL / 2, by = KEY_Y + 6;
+        var cell = state.cells[k];
+        var abs = state.meta.first + k;
+        var inLen = abs < state.meta.length;
+        var playing = k === state.meta.pos && transport.playing;
+        var press = pressed("key" + k, t) ? 1 : 0;
+        // like the DB-01: active steps half-dimmed, the playhead fully lit
+        var heat = lights ? lights[k] : playing ? (cell.on ? 1 : 0.55) : cell.on && inLen ? 0.42 : 0;
+        linear(bx, by, bx, by + BEZEL, [[0, C.bezelTop], [1, C.bezelBottom]]);
+        roundRect(bx, by, BEZEL, BEZEL, 2);
+        g.fill();
+        setc([0, 0, 0, 0.35]);
+        roundRect(bx, by, BEZEL, BEZEL, 2);
+        g.set_line_width(0.8);
+        g.stroke();
+        if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.redGlow, heat * 0.8);
+        var r = 11.5 - press * 0.6;
+        var hot = mix(C.red, C.white, 0.45);
+        radial(cx - 3, by + BEZEL / 2 - 4 + press, 0.5, r * 1.5, [[0, heat > 0 ? mix(C.capOff, hot, heat) : [0.58, 0.58, 0.6, 1]],
+            [0.6, heat > 0 ? mix(C.capOff, C.red, heat) : C.capOff], [1, heat > 0 ? mix(C.capOffEdge, [0.5, 0.03, 0.02, 1], heat)
+            : C.capOffEdge]]);
+        circle(cx, by + BEZEL / 2 + press, r);
+        g.fill();
+        if (k === state.meta.sel && !state.mode) {
+            setc(C.white);
+            g.set_line_width(1.4);
+            circle(cx, by + BEZEL / 2 + press, r + 1.8);
+            g.stroke();
+        }
+        if (!inLen && !state.mode) {
+            setc([0, 0, 0, 0.5]);
+            roundRect(bx, by, BEZEL, BEZEL, 2);
+            g.fill();
+        }
+        text(String(abs + 1), bx + 2, by + 6.5, 4.6, [0.25, 0.25, 0.27, 1], "left");
+        // gate bar along the bezel's bottom edge; TIE = full width plus a link to the next key
+        setc(cell.on ? [0.85, 0.12, 0.08, 1] : [0.35, 0.35, 0.37, 1]);
+        g.rectangle(bx + 3, by + BEZEL - 3.5, (BEZEL - 6) * Math.min(cell.gate, TIE_GATE) / TIE_GATE, 1.6);
+        g.fill();
+        if (cell.gate >= TIE_GATE && cell.on) {
+            setc(C.amber);
+            g.set_line_width(1.2);
+            g.move_to(bx + BEZEL - 2, by + BEZEL - 2.6);
+            g.line_to(bx + KEY_PITCH + 2, by + BEZEL - 2.6);
+            g.stroke();
+        }
+        text(noteName(cell.note), cx, by + BEZEL + 8, 5.8, cell.on && inLen ? C.white : C.dim, "center");
+        var legend = SHIFT_KEYS[k].label;
+        text(legend, cx, by + BEZEL + 16, 4.5, state.mode === "shift" ? C.amber : C.dim, "center");
+        hit("key", bx, by, BEZEL, BEZEL, k);
+    }
+}
+
+function drawRight(t) {
+    var p = state.params;
+    text("DB-01 PATTERN", 926, 20, 6.2, C.legend, "left");
+    text("BANK SELECT + PROGRAM CHANGE · FW 1.07+", 926, 27, 4.4, C.dim, "left");
+    sevenSegment(934, 36, 10, 18, patternDisplay(p.bank, p.ptn), C.red);
+    roundKey("sendpc", 1004, 44, "", "SEND", 0, C.red, t);
+    roundKey("autopc", 1034, 44, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
+    roundKey("panic", 1064, 44, "", "PANIC", 0, C.red, t);
+    text("SHIFT + BANK / PATTERN KEYS PICK A-H · 1-16", 926, 72, 4.4, C.dim, "left");
+    dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1 · " + Math.round(p.mod), t);
+    dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
+    text("NO MIDI CC EXISTS FOR CUTOFF,", 1044, 96, 4.4, C.dim, "left");
+    text("RESONANCE, DRIVE, ENV, LFO —", 1044, 103, 4.4, C.dim, "left");
+    text("THOSE STAY ON THE DB-01", 1044, 110, 4.4, C.dim, "left");
+    text("(FW 1.10: CC 0, 1, 32, 33, 123 ONLY)", 1044, 117, 4.4, C.dim, "left");
+}
+
+function displayView() {
+    var p = state.params;
+    return {page: state.meta.page, bank: p.bank, ptn: p.ptn, slot: p.slot, transpose: p.transpose, seq: p.seq,
+        follow: p.follow, autopc: p.autopc, length: state.meta.length};
+}
+
+function paint() {
+    var g = mgraphics;
+    var t = now();
+    var size = g.size;
+    geom.scale = Math.min(size[0] / VW, size[1] / VH);
+    geom.ox = (size[0] - VW * geom.scale) / 2;
+    geom.oy = (size[1] - VH * geom.scale) / 2;
+    hits = [];
+    g.save();
+    g.translate(geom.ox, geom.oy);
+    g.scale(geom.scale, geom.scale);
+    drawShell();
+    drawIdentity(t);
+    drawLegends(t);
+    drawTransportText(t);
+    drawDisplay(t);
+    drawEncoders(t);
+    drawStepInfo();
+    drawKeyRow(t);
+    drawStepKeys(t);
+    drawRight(t);
+    g.restore();
+}
+
+// ================================================================== input
+
+function findHit(x, y) {
+    var vx = (x - geom.ox) / geom.scale, vy = (y - geom.oy) / geom.scale;
+    for (var i = hits.length - 1; i >= 0; i--) {
+        var h = hits[i];
+        if (vx >= h.x && vx <= h.x + h.w && vy >= h.y && vy <= h.y + h.h) return h;
+    }
+    return null;
+}
+
+function transportPress(id) {
+    if (!song) return;
+    var s = transportState(transport);
+    if (id === "play") {
+        // like the DB-01's PLAY: running -> pause on the current step, paused -> resume
+        var cmd = s === "playing" ? "stop" : s === "paused" ? "continue" : "start";
+        commandTransport(transport, cmd, now());
+        song.call(cmd === "stop" ? "stop_playing" : cmd === "continue" ? "continue_playing" : "start_playing");
+    } else if (id === "stop") {
+        if (s === "playing") {
+            commandTransport(transport, "stop", now());
+            song.call("stop_playing");
+        } else {
+            song.set("current_song_time", 0);   // like the DB-01's STOP: back to the first step
+        }
+    } else if (id === "cont" && s !== "playing") {
+        commandTransport(transport, "continue", now());
+        song.call("continue_playing");
+    }
+}
+
+function pressStepKey(k) {
+    var action = stepKeyAction(state.mode, k, displayView());
+    if (action.mode) {
+        state.mode = action.mode;
+        return;
+    }
+    if (action.param) send(action.param, action.value);
+    if (action.node) toNode.apply(null, action.node);
+    state.mode = "";
+}
+
+function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
+    var h = findHit(x, y);
+    drag = null;
+    if (!h) return;
+    var t = now();
+    state.pressAt[h.id === "key" ? "key" + h.arg : h.id] = t;
+    if (h.id === "key") {
+        if (state.mode) pressStepKey(h.arg);
+        else if (option) toNode("select", h.arg);
+        else drag = {id: "key", k: h.arg, y: y, note: state.cells[h.arg].note, gate: state.cells[h.arg].gate,
+            gateMode: !!shift, moved: false, last: null};
+    } else if (h.id === "play" || h.id === "stop" || h.id === "cont") {
+        transportPress(h.id);
+    } else if (h.id === "shift") {
+        state.mode = state.mode ? "" : "shift";
+    } else if (h.id === "barleft" || h.id === "barright") {
+        send("page", clamp(state.params.page + (h.id === "barleft" ? -1 : 1), 0, PAGES - 1));
+    } else if (h.id === "bar") {
+        send("page", h.arg);
+    } else if (h.id === "octdown" || h.id === "octup" || h.id === "sendpc" || h.id === "panic" || h.id === "route") {
+        toNode(h.id);
+    } else if (h.id === "autopc") {
+        send("autopc", state.params.autopc ? 0 : 1);
+    } else if (h.id === "chdown" || h.id === "chup") {
+        send("chan", clamp(state.params.chan + (h.id === "chup" ? 1 : -1), 1, 16));
+    } else if (h.id === "enc-gate" || h.id === "enc-note" || h.id === "mod" || h.id === "bend") {
+        drag = {id: h.id, y: y, start: encoderValue(h.id)};
+    }
+    mgraphics.redraw();
+}
+onclick.local = 1;
+
+var ENCODERS = {
+    "enc-gate": {param: "gate", lo: MIN_GATE, hi: TIE_GATE, step: 1},
+    "enc-note": {param: "note", lo: 0, hi: 127, step: 1},
+    mod: {param: "mod", lo: 0, hi: 127, step: 1},
+    bend: {param: "bend", lo: -8192, hi: 8191, step: 128}
+};
+
+function encoderValue(id) {
+    var e = ENCODERS[id];
+    var cell = state.meta.sel >= 0 ? state.cells[state.meta.sel] : null;
+    if (id === "enc-gate" && cell) return cell.gate;
+    if (id === "enc-note" && cell) return cell.note;
+    return state.params[e.param];
+}
+
+function setEncoder(id, value) {
+    var e = ENCODERS[id];
+    send(e.param, clamp(Math.round(value), e.lo, e.hi));
+}
+
+function ondrag(x, y, button, cmd, shift, capslock, option, ctrl) {
+    if (!drag) return;
+    if (drag.id !== "key") {
+        if (!button) {
+            if (drag.id === "bend") send("bend", 0);   // bend springs back like a wheel
+            drag = null;
+            return;
+        }
+        var e = ENCODERS[drag.id];
+        setEncoder(drag.id, drag.start + Math.round((drag.y - y) / (ENCODER_DRAG_PX * geom.scale)) * e.step);
+        return;
+    }
+    if (!button) {
+        if (!drag.moved) toNode("toggle", drag.k);
+        drag = null;
+        return;
+    }
+    var dy = (drag.y - y) / geom.scale;
+    if (!drag.moved && Math.abs(dy) < DRAG_START_PX) return;
+    drag.moved = true;
+    var value = drag.gateMode ? clamp(drag.gate + Math.round(dy), MIN_GATE, TIE_GATE)
+        : clamp(drag.note + Math.round(dy / PX_PER_SEMITONE), 0, 127);
+    if (value === drag.last) return;
+    drag.last = value;
+    toNode(drag.gateMode ? "draggate" : "dragnote", drag.k, value);
+    show(drag.gateMode ? "gate" : "note", drag.gateMode ? gateDisplay(value) : noteDisplay(value));
+}
+ondrag.local = 1;
+
+function onwheel(x, y, wheelX, wheelY, cmd, shift, capslock, option, ctrl) {
+    var h = findHit(x, y);
+    if (!h || wheelY === 0) return;
+    var dir = wheelY > 0 ? 1 : -1;
+    if (ENCODERS[h.id]) {
+        setEncoder(h.id, encoderValue(h.id) + dir * ENCODERS[h.id].step * (shift ? 10 : 1));
+    } else if (h.id === "key" && !state.mode) {
+        var cell = state.cells[h.arg];
+        if (shift) toNode("draggate", h.arg, clamp(cell.gate + dir * 5, MIN_GATE, TIE_GATE));
+        else toNode("dragnote", h.arg, clamp(cell.note + dir, 0, 127));
+    }
+    mgraphics.redraw();
+}
+onwheel.local = 1;
+
+function onresize() {
+    mgraphics.redraw();
+}
+onresize.local = 1;

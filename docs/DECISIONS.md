@@ -24,3 +24,17 @@
   under a pending note-off would be cut short. Into a different pitch it overlaps by 5 % of a step (legato).
 - **No accent, no parameter CCs.** Firmware 1.10 ignores velocity and handles no synth-parameter CCs
   (docs/DB01_MIDI.md), so the device offers neither.
+- **One jsui panel over hidden Live parameters.** The panel is drawn after the DB-01's own face (red 7-segment display,
+  round keys, translucent step keys with the SHIFT legends printed under them), so the controls work like the
+  instrument's. The Live parameters keep their names and stay the source of truth: the panel sets them, they echo
+  back to it, and node still gets them through zl.reg. The transport parameters stay automatable and mappable, but
+  hidden parameters can't be clicked in Live's MIDI-map mode.
+- **The panel observes Live's transport itself** (LiveAPI), so its lamps don't wait on node. The DB-01's own report
+  (db01-monitor → node → `ret`) is shown next to Live's state and never replaces it. Live is what drives the DB-01;
+  the return path only confirms it, or contradicts it.
+- **PLAY/STOP behave like the DB-01's.** PLAY while running pauses (Live stops in place) and PLAY again resumes with
+  Continue. STOP while stopped sets `current_song_time` to 0, so the next PLAY is a Start from step 1.
+- **The SHIFT layer replaces the old row of tool buttons.** The DB-01 reaches its functions through SHIFT + step keys,
+  so the panel does too. The tools stay available as Live parameters.
+- **Model / panel split, concatenated at build.** `device/js/model.js` is pure and node-tested. `build_device.py`
+  prepends it to `panel.js` and escapes the result to ASCII, because Max's classic JS has no module loader.

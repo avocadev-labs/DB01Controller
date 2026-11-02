@@ -115,3 +115,13 @@ test('helper lines feed the status rows and the IN LED', () => {
     r.c.helperGone();
     assert.match(r.take('row1').slice(-1)[0][1], /helper not running/);
 });
+
+test('return-path events reach the panel as ret (clock stop = -1)', () => {
+    const r = rig();
+    r.c.helperLine({ type: 'transport', state: 'start' });
+    r.c.helperLine({ type: 'clock', bpm: 120 });
+    r.c.helperLine({ type: 'clock', bpm: null });
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 36, 127] });
+    assert.deepEqual(r.take('ret'), [['ret', 'transport', 'start'], ['ret', 'clock', 120], ['ret', 'clock', -1],
+        ['ret', 'midi', 0x90, 36, 127]]);
+});

@@ -1,5 +1,5 @@
 'use strict';
-// Loads the two classic Max scripts (db01live.js, db01grid.js) in a sandbox with the Max globals they use.
+// Loads db01live.js (classic Max js) in a sandbox with the Max globals it uses. The panel: panel.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -67,29 +67,4 @@ test('db01live: a host that accepts no form reports a sticky error; transport ca
     assert.match(out.slice(-1)[0][8], /route failed/);
     ctx.play(); ctx.stop(); ctx.cont();
     assert.deepEqual(live.calls, ['start_playing', 'stop_playing', 'continue_playing']);
-});
-
-// ---- db01grid.js with a recording mgraphics ---------------------------------------------------------
-function fakeGraphics() {
-    const g = { size: [580, 78], redraws: 0 };
-    ['init', 'set_source_rgba', 'rectangle', 'fill', 'select_font_face', 'set_font_size', 'move_to', 'show_text',
-        'rectangle_rounded', 'set_line_width', 'stroke'].forEach((n) => { g[n] = () => {}; });
-    g.redraw = () => { g.redraws++; };
-    return g;
-}
-
-test('db01grid: paints, click toggles, drag edits note, shift-drag edits gate, option-click selects', () => {
-    const { ctx, out } = load('db01grid.js', { mgraphics: fakeGraphics() });
-    const cells = []; for (let k = 0; k < 16; k++) cells.push(k === 1 ? 1 : 0, 48, k === 1 ? 100 : 50);
-    ctx.steps(...cells);
-    ctx.view(1, 32, 1, 3, 16);
-    ctx.paint();
-    ctx.onclick(40, 30, 1, 0, 0, 0, 0); ctx.ondrag(40, 30, 0);
-    assert.deepEqual(out.pop(), [0, 'toggle', 1]);
-    ctx.onclick(40, 30, 1, 0, 0, 0, 0); ctx.ondrag(40, 22, 1); ctx.ondrag(40, 22, 0);
-    assert.deepEqual(out.pop(), [0, 'dragnote', 1, 50]);
-    ctx.onclick(5, 30, 1, 0, 1, 0, 0); ctx.ondrag(5, 10, 1);
-    assert.deepEqual(out.pop(), [0, 'draggate', 0, 70]);
-    ctx.onclick(579, 30, 1, 0, 0, 0, 1);
-    assert.deepEqual(out.pop(), [0, 'select', 15]);
 });
