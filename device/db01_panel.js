@@ -314,8 +314,9 @@ var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
     dim: [0.47, 0.47, 0.5, 1], faint: [0.30, 0.30, 0.32, 1], white: [0.95, 0.95, 0.96, 1],
     red: [1.0, 0.18, 0.12, 1], redGlow: [1.0, 0.12, 0.06, 1], amber: [1.0, 0.62, 0.15, 1],
-    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1], bezelTop: [0.80, 0.80, 0.82, 1],
-    bezelBottom: [0.56, 0.56, 0.58, 1], capOff: [0.40, 0.40, 0.42, 1], capOffEdge: [0.20, 0.20, 0.21, 1],
+    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1], bezelTop: [0.86, 0.86, 0.88, 1],
+    bezelBottom: [0.66, 0.66, 0.68, 1], capOff: [0.62, 0.62, 0.64, 1], capOffEdge: [0.38, 0.38, 0.40, 1],
+    coral: [1.0, 0.42, 0.34, 1], coralGlow: [1.0, 0.32, 0.22, 1],   // lit step keys and lamps, as on the unit
     grey: [0.55, 0.55, 0.57, 1]
 };
 
@@ -653,58 +654,73 @@ function drawShell() {
     g.stroke();
 }
 
-// The "DB-01" logotype as printed on the unit: wide squared outline letters, D and B with 45\xb0 chamfered right
-// corners, a long mid-height dash, a square-cornered 0 and a single-stroke 1. Drawn as strokes, since jsui can't rely
-// on a custom font. Points are stroke centrelines in glyph units (cap height = 1); "w" = advance width.
-var LOGO_STROKE = 0.2;
-var LOGO_GAP = 0.38;
-var LOGO_GLYPHS = (function () {
-    var a = LOGO_STROKE / 2, c = 0.27, m = 0.13;
-    return [
-        {w: 1.45, paths: [{closed: true, pts: [[a, a], [1.45 - c, a], [1.45 - a, c], [1.45 - a, 1 - c], [1.45 - c, 1 - a],
-            [a, 1 - a]]}]},
-        {w: 1.45, paths: [{closed: true, pts: [[a, a], [1.45 - c, a], [1.45 - a, c], [1.45 - a, 0.5 - m],
-            [1.45 - m - a, 0.5], [1.45 - a, 0.5 + m], [1.45 - a, 1 - c], [1.45 - c, 1 - a], [a, 1 - a]]},
-            {closed: false, pts: [[a, 0.5], [1.45 - m - a, 0.5]]}]},
-        {w: 1.3, paths: [{closed: false, pts: [[0.05, 0.5], [1.25, 0.5]]}]},
-        {w: 1.1, paths: [{closed: true, pts: [[a, a], [1.1 - a, a], [1.1 - a, 1 - a], [a, 1 - a]]}]},
-        {w: LOGO_STROKE, paths: [{closed: false, pts: [[a, 0], [a, 1]]}]}   // butt caps: full cap height
-    ];
-})();
+// The unit's lettering ("DB-01", "BASSLINE"): wide squared outline letters, 45\xb0 chamfers on outer corners. Drawn as
+// strokes, since jsui can't rely on a custom font. Each glyph is built for a width w (cap height = 1, a = half the
+// stroke, so lines are stroke centrelines); paths are [closed, points].
+var WORDMARK_STROKE = 0.2;
+var WORDMARK_GAP = 0.38;
+var CHAMFER = 0.27;
+
+function glyphPaths(ch, w) {
+    var a = WORDMARK_STROKE / 2, c = CHAMFER, m = 0.13;
+    switch (ch) {
+        case "D": return [[true, [[a, a], [w - c, a], [w - a, c], [w - a, 1 - c], [w - c, 1 - a], [a, 1 - a]]]];
+        case "B": return [[true, [[a, a], [w - c, a], [w - a, c], [w - a, 0.5 - m], [w - m - a, 0.5], [w - a, 0.5 + m],
+            [w - a, 1 - c], [w - c, 1 - a], [a, 1 - a]]], [false, [[a, 0.5], [w - m - a, 0.5]]]];
+        case "-": return [[false, [[0.05, 0.5], [w - 0.05, 0.5]]]];
+        case "0": return [[true, [[a, a], [w - a, a], [w - a, 1 - a], [a, 1 - a]]]];
+        case "1": case "I": return [[false, [[a, 0], [a, 1]]]];
+        case "A": return [[false, [[a, 1], [a, c], [c, a], [w - c, a], [w - a, c], [w - a, 1]]], [false, [[a, 0.56], [w - a, 0.56]]]];
+        case "S": return [[false, [[w, a], [c, a], [a, c], [a, 0.5 - c / 2], [c / 2 + a, 0.5], [w - c / 2 - a, 0.5],
+            [w - a, 0.5 + c / 2], [w - a, 1 - c], [w - c, 1 - a], [0, 1 - a]]]];
+        case "L": return [[false, [[a, 0], [a, 1 - a], [w, 1 - a]]]];
+        case "N": return [[false, [[a, 1], [a, a], [w - c, a], [w - a, c], [w - a, 1]]]];
+        case "E": return [[false, [[w, a], [a, a], [a, 1 - a], [w, 1 - a]]], [false, [[a, 0.5], [w - 0.12, 0.5]]]];
+        default: return [];
+    }
+}
+
+function glyphWidth(ch, wide) {
+    if (ch === "1" || ch === "I") return WORDMARK_STROKE;
+    if (ch === "-") return 1.3;
+    if (ch === "0") return 1.1;
+    return wide;
+}
 
 /**
- * Draws the DB-01 logotype.
- * @param x, y   top-left corner (panel units)
+ * Draws a word in the unit's lettering.
+ * @param word   letters from D B - 0 1 A S L I N E
+ * @param x, y   top-left corner (panel units); align "center" makes x the centre
  * @param h      cap height
- * @param color  stroke colour
+ * @param wide   width of the broad letters, in cap heights (1.45 for "DB-01", 1.15 for "BASSLINE")
  * @return the drawn width
  */
-function drawLogo(x, y, h, color) {
-    var g = mgraphics;
-    g.set_line_width(LOGO_STROKE * h);
+function drawWordmark(word, x, y, h, color, wide, align) {
+    var g = mgraphics, i, total = 0;
+    for (i = 0; i < word.length; i++) total += (glyphWidth(word.charAt(i), wide) + (i ? WORDMARK_GAP : 0)) * h;
+    var cx = align === "center" ? x - total / 2 : x;
+    g.set_line_width(WORDMARK_STROKE * h);
     g.set_line_cap("butt");
     g.set_line_join("miter");
     setc(color);
-    var cx = x;
-    for (var i = 0; i < LOGO_GLYPHS.length; i++) {
-        var glyph = LOGO_GLYPHS[i];
-        for (var p = 0; p < glyph.paths.length; p++) {
-            var path = glyph.paths[p];
-            for (var k = 0; k < path.pts.length; k++) {
-                var px = cx + path.pts[k][0] * h, py = y + path.pts[k][1] * h;
-                if (k === 0) g.move_to(px, py);
-                else g.line_to(px, py);
+    for (i = 0; i < word.length; i++) {
+        var ch = word.charAt(i), w = glyphWidth(ch, wide), paths = glyphPaths(ch, w);
+        for (var p = 0; p < paths.length; p++) {
+            var pts = paths[p][1];
+            for (var k = 0; k < pts.length; k++) {
+                if (k === 0) g.move_to(cx + pts[k][0] * h, y + pts[k][1] * h);
+                else g.line_to(cx + pts[k][0] * h, y + pts[k][1] * h);
             }
-            if (path.closed) g.close_path();
+            if (paths[p][0]) g.close_path();
             g.stroke();
         }
-        cx += (glyph.w + LOGO_GAP) * h;
+        cx += (w + WORDMARK_GAP) * h;
     }
-    return cx - x - LOGO_GAP * h;
+    return total;
 }
 
 function drawIdentity(t) {
-    drawLogo(13, 9, 12, C.white);
+    drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
     text("BASSLINE  \xb7  ERICA SYNTHS", 12, 31, 5.4, C.dim, "left");
     text("via Avocado MIDI Identity", 160, 22, 5, C.dim, "left");
     for (var k = 0; k < 4; k++) {
@@ -740,7 +756,7 @@ function drawLegends(t) {
         text(items[i][0], x + 6, 11, 5.4, C.legend, "left");
         text(items[i][3], x + 6, 18, 4.4, C.dim, "left");
     }
-    text("B A S S L I N E", 760, 16, 9, C.legend, "center");
+    drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
 }
 
 function drawTransportText(t) {
@@ -804,9 +820,9 @@ function drawKeyRow(t) {
     var blink = (Math.floor(t / 400) % 2) ? 1 : 0.25;
     roundKey("shift", keyCenter(0), 90, "shift", "", state.mode ? 1 : 0, C.amber, t);
     roundKey("play", keyCenter(1), 90, "play", "", l.play === "red" ? 1 : l.play === "blink" ? blink * 0.8
-        : l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.play === "pending" ? C.amber : C.red, t);
+        : l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.play === "pending" ? C.amber : C.coral, t);
     roundKey("stop", keyCenter(2), 90, "stop", "", l.stop === "red" ? 1 : l.stop === "dim" ? 0.35
-        : l.stop === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.stop === "pending" ? C.amber : C.red, t);
+        : l.stop === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.stop === "pending" ? C.amber : C.coral, t);
     roundKey("cont", keyCenter(3), 90, "cont", "", 0, C.red, t);
     // bar LEDs: the page shown (lit) and the bar playing (blinks, like the DB-01's BAR keys)
     var playingPage = state.meta.pos >= 0 ? Math.floor((state.meta.first + state.meta.pos) / STEP_KEYS) : -1;
@@ -845,11 +861,11 @@ function drawStepKeys(t) {
         roundRect(bx, by, BEZEL, BEZEL, 2);
         g.set_line_width(0.8);
         g.stroke();
-        if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.redGlow, heat * 0.8);
+        if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.coralGlow, heat * 0.8);
         var r = 11.5 - press * 0.6;
-        var hot = mix(C.red, C.white, 0.45);
-        radial(cx - 3, by + BEZEL / 2 - 4 + press, 0.5, r * 1.5, [[0, heat > 0 ? mix(C.capOff, hot, heat) : [0.58, 0.58, 0.6, 1]],
-            [0.6, heat > 0 ? mix(C.capOff, C.red, heat) : C.capOff], [1, heat > 0 ? mix(C.capOffEdge, [0.5, 0.03, 0.02, 1], heat)
+        var hot = mix(C.coral, C.white, 0.55);
+        radial(cx - 3, by + BEZEL / 2 - 4 + press, 0.5, r * 1.5, [[0, heat > 0 ? mix(C.capOff, hot, heat) : [0.80, 0.80, 0.82, 1]],
+            [0.6, heat > 0 ? mix(C.capOff, C.coral, heat) : C.capOff], [1, heat > 0 ? mix(C.capOffEdge, [0.62, 0.12, 0.08, 1], heat)
             : C.capOffEdge]]);
         circle(cx, by + BEZEL / 2 + press, r);
         g.fill();
