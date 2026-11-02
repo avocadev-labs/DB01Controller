@@ -125,3 +125,16 @@ test('return-path events reach the panel as ret (clock stop = -1)', () => {
     assert.deepEqual(r.take('ret'), [['ret', 'transport', 'start'], ['ret', 'clock', 120], ['ret', 'clock', -1],
         ['ret', 'midi', 0x90, 36, 127]]);
 });
+
+test('External Instrument after the device: routed, never re-routed, ROUTE explains', () => {
+    const r = rig();
+    r.c.handle('ready'); r.runTimers();
+    r.c.handle('live', 0, 0, 'Master', 'All Ins', 0, 0, '', 'External Instrument');
+    assert.equal(r.c.state.live.routed, true);
+    assert.deepEqual(r.take('live'), []);
+    r.c.handle('route');
+    assert.deepEqual(r.take('live'), []);
+    assert.match(r.take('warn').slice(-1)[0][1], /External Instrument sends to the hardware/);
+    assert.match(r.take('row2').slice(-1)[0][1], /→ External Instrument/);
+    assert.match(r.take('row1').slice(-1)[0][1], /any — External Instrument picks it/);
+});

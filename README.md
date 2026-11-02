@@ -65,5 +65,12 @@ The device installs into `User Library/Presets/MIDI Effects/Max MIDI Effect/DB-0
 4. Drop the device on a MIDI track. It routes MIDI To = DB-01 by itself when the track has no output yet;
    otherwise press **ROUTE** (left of the panel).
 
+**Or, without Avocado MIDI Identity (External Instrument):** put the DB-01 device first on a MIDI track and Live's
+**External Instrument** after it. Set External Instrument's **MIDI To** to the DOREMiDi the DB-01 is on (and its
+channel to the DB-01's MIN), and its **Audio From** to the input the DB-01's MAIN OUT is plugged into. Everything the
+device sends (sequencer notes, pattern changes, mod wheel, bend, PANIC) passes through External Instrument to the
+hardware. The status rows then read "via External Instrument" and ROUTE isn't needed. For clock and Start/Stop, turn
+**Sync** on for that DOREMiDi output in Preferences.
+
 Avoid setting the track's **MIDI From** to the DOREMiDi. The DB-01's OUT/THRU would loop back into it, and the
 device warns about this.

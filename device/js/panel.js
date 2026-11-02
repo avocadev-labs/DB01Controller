@@ -454,7 +454,7 @@ function drawIdentity(t) {
     text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
     roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
     roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
-    text("sets this track's MIDI To = DB-01", 104, 119, 4.8, C.dim, "left");
+    text("sets MIDI To = DB-01 \u00b7 or put External Instrument after this device", 104, 119, 4.8, C.dim, "left");
     text("CLICK ON/OFF · DRAG ↕ NOTE · SHIFT-DRAG GATE · ALT-CLICK SELECT", 12, 148, 4.6, C.dim,
         "left");
     text("SHIFT KEY + STEP KEY = THE LEGEND UNDER IT", 12, 156, 4.6, C.dim, "left");

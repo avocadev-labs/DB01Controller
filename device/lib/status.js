@@ -11,7 +11,8 @@ const GREY = [0.45, 0.46, 0.47];
 
 const row = (color, text) => ({ color, text });
 
-function portRow(helper) {
+function portRow(helper, live) {
+    if (live && live.ext) return row(GREEN, `PORT  any — ${live.ext} picks it`);
     if (!helper) return row(AMBER, 'PORT  helper not running');
     if (!helper.portPresent) return row(RED, `PORT  "${C.PORT_NAME}" missing — open Avocado MIDI Identity`);
     return helper.portOffline ? row(AMBER, `PORT  "${C.PORT_NAME}" offline`) : row(GREEN, `PORT  "${C.PORT_NAME}" ready`);
@@ -19,6 +20,7 @@ function portRow(helper) {
 
 function trackRow(live, channel) {
     if (!live) return row(GREY, 'TRACK  reading Live routing…');
+    if (live.ext) return row(GREEN, `TRACK  → ${live.ext} (its MIDI To = the DB-01's interface)`);
     if (live.error) return row(RED, `TRACK  ${live.error}`);
     if (live.routed) return row(GREEN, `TRACK  MIDI To ${C.PORT_NAME} · Ch ${live.channel || channel}`);
     if (!live.available) return row(RED, `TRACK  ${C.PORT_NAME} not in Live outputs: Prefs ▸ MIDI ▸ Track ON`);
@@ -55,7 +57,7 @@ function loopWarning(live, helper) {
  */
 function compose(helper, live, monitor, channel) {
     return {
-        rows: [portRow(helper), trackRow(live, channel), interfaceRow(helper), returnRow(helper, monitor)],
+        rows: [portRow(helper, live), trackRow(live, channel), interfaceRow(helper), returnRow(helper, monitor)],
         warning: loopWarning(live, helper),
     };
 }

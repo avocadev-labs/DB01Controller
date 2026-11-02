@@ -102,6 +102,7 @@ function createController(io) {
     const cell = (k) => S.page * C.STEPS_PER_PAGE + (k | 0);
 
     function route() {
+        if (S.live && S.live.ext) { emit('warn', `${S.live.ext} sends to the hardware — set its MIDI To instead`); return; }
         if (S.armed) emit('live', 'route', S.channel);
     }
 
@@ -166,10 +167,12 @@ function createController(io) {
         },
         stopped() { S.pos = -1; drawGrid(); },
         outact() { flash('ledout'); },
-        // Live routing report from db01live.js: available routed outName inName channel playing [error]
-        live(available, routed, outName, inName, channel, playing, error) {
-            S.live = { available: !!available, routed: !!routed, outName: String(outName), inName: String(inName),
-                channel: channel | 0, playing: !!playing, unset: /^(none|no output)$/i.test(String(outName)), error: error ? String(error) : '' };
+        // Live routing report from db01live.js: available routed outName inName channel playing error external
+        live(available, routed, outName, inName, channel, playing, error, external) {
+            const ext = external ? String(external) : '';
+            S.live = { available: !!available, routed: !!routed || !!ext, outName: String(outName), inName: String(inName),
+                channel: channel | 0, playing: !!playing, unset: !ext && /^(none|no output)$/i.test(String(outName)),
+                error: error && !ext ? String(error) : '', ext };
             if (!S.live.playing && S.pos >= 0) handlers.stopped();
             drawStatus();
         },

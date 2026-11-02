@@ -47,7 +47,7 @@ test('db01live: picks exactly "DB-01" (not "DB-01 2") and the matching channel, 
         ctx.route(12);
         assert.equal(live.track.output_routing_type.identifier, 'p1');
         assert.equal(live.track.output_routing_channel.identifier, 'c12');
-        assert.deepEqual(out.slice(-1)[0], [0, 'live', 1, 1, 'DB-01', 'All Ins', 12, 0, '']);
+        assert.deepEqual(out.slice(-1)[0], [0, 'live', 1, 1, 'DB-01', 'All Ins', 12, 0, '', '']);
     }
 });
 
@@ -67,4 +67,25 @@ test('db01live: a host that accepts no form reports a sticky error; transport ca
     assert.match(out.slice(-1)[0][8], /route failed/);
     ctx.play(); ctx.stop(); ctx.cont();
     assert.deepEqual(live.calls, ['start_playing', 'stop_playing', 'continue_playing']);
+});
+
+test('db01live: an External Instrument after this device is reported; one before it is not', () => {
+    const devices = { 'this_device canonical_parent': ['id', 3, 'id', 7, 'id', 9] };
+    const info = { 3: ['ProxyInstrumentDevice', 'External Instrument', 'Before'], 7: ['MxDeviceMidiEffect', 'Max MIDI Effect', 'DB-01'],
+        9: ['ProxyInstrumentDevice', 'External Instrument', 'DB-01 Hardware'] };
+    function LiveAPI(cb, p) {
+        const id = p === 'this_device' ? 7 : /^id (\d+)$/.test(p) ? Number(p.slice(3)) : 5;
+        this.id = id;
+        this.get = (prop) => {
+            if (prop === 'devices') return devices[p];
+            if (prop === 'class_name') return [info[id][0]];
+            if (prop === 'class_display_name') return info[id][1].split(' ');
+            if (prop === 'name') return info[id][2].split(' ');
+            return [0];
+        };
+    }
+    const { ctx } = load('db01live.js', { LiveAPI, Task: function () {} });
+    assert.equal(ctx.externalAfterMe(new LiveAPI(null, 'this_device canonical_parent')), 'DB-01 Hardware');
+    info[9] = ['MidiArpeggiator', 'Arpeggiator', 'Arp'];
+    assert.equal(ctx.externalAfterMe(new LiveAPI(null, 'this_device canonical_parent')), '');
 });

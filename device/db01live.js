@@ -1,6 +1,9 @@
 // db01live.js — Live API side of the DB-01 device (Max "js" object, ES5). One job: the device's own track routing
 // and Live's transport. It reports the routing once a second and on demand; it never sends MIDI.
-// inlet 0: init | route <channel> | play | stop | cont        outlet 0: live <available> <routed> <outName> <inName> <channel> <playing> [error]
+// inlet 0: init | route <channel> | play | stop | cont
+// outlet 0: live <available> <routed> <outName> <inName> <channel> <playing> <error> <external>
+//   external = the name of an External Instrument after this device on the track ("" if none): it then carries the
+//   MIDI to the hardware, so the track's own MIDI To no longer matters.
 inlets = 1; outlets = 1;
 
 var PORT = "DB-01";
@@ -72,7 +75,7 @@ function route(channel) {
 
 function report() {
     var t = track();
-    if (!t) { outlet(0, "live", 0, 0, "-", "-", 0, 0, "device is not on a MIDI track"); return; }
+    if (!t) { outlet(0, "live", 0, 0, "-", "-", 0, 0, "device is not on a MIDI track", ""); return; }
     var out = readDict(t, "output_routing_type") || {};
     var inp = readDict(t, "input_routing_type") || {};
     var ch = readDict(t, "output_routing_channel") || {};
@@ -80,7 +83,25 @@ function report() {
     var song = new LiveAPI(null, "live_set");
     outlet(0, "live", findPort(readDict(t, "available_output_routing_types")) ? 1 : 0, isPort(out.display_name) ? 1 : 0,
         String(out.display_name || "?"), String(inp.display_name || "?"), m ? Number(m[1]) : 0,
-        Number(song.get("is_playing")) ? 1 : 0, lastError);
+        Number(song.get("is_playing")) ? 1 : 0, lastError, externalAfterMe(t));
+}
+
+function words(raw) { return Array.isArray(raw) ? raw.join(" ") : String(raw); }
+
+// An External Instrument later in this track's chain receives everything this MIDI effect sends.
+function externalAfterMe(t) {
+    var me = new LiveAPI(null, "this_device");
+    var list = t.get("devices"), seen = false;
+    if (!Array.isArray(list)) return "";
+    for (var i = 0; i + 1 < list.length; i += 2) {
+        var id = Number(list[i + 1]);
+        if (id === Number(me.id)) { seen = true; continue; }
+        if (!seen) continue;
+        var d = new LiveAPI(null, "id " + id);
+        var cls = words(d.get("class_name")), shown = words(d.get("class_display_name"));
+        if (/ProxyInstrument|ExternalInstrument/i.test(cls) || /External Instrument/i.test(shown)) return words(d.get("name")) || shown;
+    }
+    return "";
 }
 
 function transport(fn) { new LiveAPI(null, "live_set").call(fn); }
