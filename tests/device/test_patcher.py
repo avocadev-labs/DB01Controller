@@ -9,7 +9,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEVICE = os.path.join(ROOT, "device")
-W, H = 1130, 169
+W, H = 1260, 169
 
 failures = []
 

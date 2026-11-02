@@ -50,3 +50,7 @@
   link check) or while a short animation runs (pending pulse, key press, LED fade). With nothing moving it slows to
   250 ms and paints nothing. The never-changing layer (case, wordmarks, printed legends, triggers, knob scales) is
   drawn once into an offscreen image at 2x (sharp on Retina) and blitted; it is redrawn only when the box is scaled.
+- **Readability floor, 1260 px.** No text is drawn under 8.5 px (`MIN_TEXT_PX`): a label that doesn't fit shrinks
+  to that floor and is then cut with "…" (`fitLabel`). State words are 12 px or more, keys 16 px tall or more, lamps
+  r ≥ 3.5. On the SHIFT layer the note names give way to the legends, two-word legends on two lines, so none is cut
+  there. The extra 130 px over the old 1130 hold the shared SYNC/transport strip, not more controls.

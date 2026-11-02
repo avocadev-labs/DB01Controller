@@ -226,6 +226,64 @@ function confirmation(t, now) {
     return {level: "confirmed", text: "DB-01 OUT: " + (r.state ? r.state.toUpperCase() : "IDLE") + " (LAST HEARD)"};
 }
 
+// ------------------------------------------------------------------ shared performance colours and readouts
+// One colour language on every Avocado device (research report 2026-11-02, section 3.1): red = playing, green =
+// confirmed by the unit / SYNC on, amber = pending or commanded (or the unit disagrees), ember = paused, grey = off.
+// Anything only assumed (the unit can't or didn't report it) is drawn hollow: an outline in its colour.
+var PERF_STYLE = {
+    playing: [1.0, 0.18, 0.12, 1], confirmed: [0.38, 0.86, 0.46, 1], pending: [1.0, 0.62, 0.15, 1],
+    paused: [0.9, 0.35, 0.25, 1], off: [0.55, 0.55, 0.57, 1]
+};
+var MIN_TEXT_PX = 8.5;              // readability floor: no label is drawn smaller; longer ones are cut with "…"
+
+/**
+ * Fits a label into maxW: shrinks it, but never below MIN_TEXT_PX, then cuts it with "…".
+ * @param str      the label
+ * @param size     wanted font size (px, already at least MIN_TEXT_PX)
+ * @param maxW     available width, or 0 for no limit
+ * @param measure  function (text, size) -> width
+ * @return {text, size}
+ */
+function fitLabel(str, size, maxW, measure) {
+    var w = measure(str, size);
+    if (!maxW || w <= maxW) return {text: str, size: size};
+    var smaller = Math.max(MIN_TEXT_PX, size * maxW / w);
+    if (measure(str, smaller) <= maxW) return {text: str, size: smaller};
+    var n = str.length - 1;
+    while (n > 1 && measure(str.slice(0, n).replace(/\s+$/, "") + "…", smaller) > maxW) n--;
+    return {text: str.slice(0, n).replace(/\s+$/, "") + "…", size: smaller};
+}
+
+/**
+ * Live's song position as the strip shows it: 1-based "bar.beat" in the current time signature.
+ * @param songTime  beats (quarter notes) from Live
+ */
+function barBeat(songTime, numerator, denominator) {
+    var beatLen = 4 / (denominator || 4);
+    var barLen = (numerator || 4) * beatLen;
+    var t = Math.max(0, songTime + 1e-6);
+    return (Math.floor(t / barLen) + 1) + "." + (Math.floor((t % barLen) / beatLen) + 1);
+}
+
+/**
+ * The DB-01's own state for the strip: what it should be doing (it follows Live's MIDI Sync) and how sure we are.
+ * @return {word, tone: key of PERF_STYLE, hollow: bool (assumed, the unit didn't report), caption}
+ */
+function unitState(t, now) {
+    var s = transportState(t);
+    if (t.pending) {
+        return {word: t.pending.cmd === "stop" ? "STOPPING" : "STARTING", tone: "pending", hollow: false,
+            caption: "SENT TO LIVE · WAITING"};
+    }
+    var word = {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
+    var tone = s === "playing" ? "playing" : s === "paused" ? "paused" : "off";
+    var conf = confirmation(t, now);
+    if (conf.level === "confirmed") return {word: word, tone: "confirmed", hollow: false, caption: "DB-01 CONFIRMS"};
+    if (conf.level === "conflict") return {word: word, tone: "pending", hollow: false, caption: "DB-01 DISAGREES"};
+    if (conf.level === "silent") return {word: word, tone: "pending", hollow: true, caption: "DB-01 OUT SILENT"};
+    return {word: word, tone: tone, hollow: true, caption: "ASSUMED · NO REPLY"};
+}
+
 // ------------------------------------------------------------------ is the DB-01 reachable?
 // The DB-01 is DIN-only behind one DOREMiDi cable that moves between synths, so the Mac can only see the cable
 // (Max's MIDI device list), Avocado MIDI Identity's naming of it (db01-monitor via node) and, best of all, MIDI the
@@ -346,6 +404,7 @@ if (typeof module !== "undefined") {
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
         modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
-        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus,
+        PERF_STYLE: PERF_STYLE, MIN_TEXT_PX: MIN_TEXT_PX, fitLabel: fitLabel, barBeat: barBeat, unitState: unitState
     };
 }

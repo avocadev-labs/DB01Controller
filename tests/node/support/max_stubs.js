@@ -116,7 +116,7 @@ function load(file, opts) {
     opts = opts || {};
     const out = [];
     const live = Object.assign({is_playing: 0, current_song_time: 0, tempo: 120, calls: [], apis: []}, opts.live || {});
-    const g = new SvgGraphics(opts.width || 1130, opts.height || 169);
+    const g = new SvgGraphics(opts.width || 1260, opts.height || 169);
     const tasks = [];
     function LiveAPI(cb, path) {
         this.cb = cb;

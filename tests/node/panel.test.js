@@ -10,7 +10,7 @@ const { load } = require('./support/max_stubs');
 const PANEL = path.join(__dirname, '..', '..', 'device', 'db01_panel.js');
 const key = (k) => [270 + k * 40 + 20, 126];
 const AT = { octup: [890, 90], octdown: [850, 90], play: [330, 90], stop: [370, 90], cont: [410, 90], shift: [290, 90], barright: [810, 90],
-    note: [630, 46], gate: [572, 46], bend: [1014, 104], autopc: [1034, 44], route: [92, 116] };
+    note: [642, 46], gate: [576, 46], bend: [1014, 104], autopc: [1034, 44], route: [92, 116] };
 
 function panel() {
     const d = load(PANEL);
@@ -103,7 +103,7 @@ test('SHIFT layer: the DB-01 legends; hardware-only keys keep SHIFT and do nothi
 // ------------------------------------------------------------------ panel
 test('init observes Live\'s transport and tempo', () => {
     const d = panel();
-    assert.equal(d.live.apis.length, 2);
+    assert.equal(d.live.apis.length, 4, 'transport, tempo, time signature');
     assert.equal(d.tasks.length, 1);
 });
 
@@ -413,6 +413,47 @@ test('SYNC keys: BPM link off makes the readout inert; RUN = sequencer; RESYNC n
     assert.equal(sent(d).length, 0);
     d.live.current_song_time = 8.01; d.frame();
     assert.deepEqual(sent(d), [['node', 'realign', 1]]);
+});
+
+// ------------------------------------------------------------------ readability floor + SYNC strip
+test('fitLabel: shrinks to the 8.5 px floor at most, then cuts with "…"', () => {
+    const measure = (str, size) => str.length * size * 0.5;
+    assert.deepEqual(m.fitLabel('SHORT', 9, 40, measure), { text: 'SHORT', size: 9 });
+    assert.deepEqual(m.fitLabel('ABCDEFGHIJ', 9, 43, measure), { text: 'ABCDEFGHIJ', size: 8.6 });
+    const cut = m.fitLabel('PITCH ENVELOPE', 9, 40, measure);
+    assert.equal(cut.size, m.MIN_TEXT_PX);
+    assert.ok(cut.text.endsWith('…') && measure(cut.text, cut.size) <= 40, cut.text);
+    assert.equal(m.fitLabel('PITCH ENV', 9, 0, measure).text, 'PITCH ENV', 'no limit, no cut');
+});
+
+test('bar.beat follows the time signature; the unit state word is filled only when the DB-01 confirms', () => {
+    assert.equal(m.barBeat(0, 4, 4), '1.1');
+    assert.equal(m.barBeat(5.5, 4, 4), '2.2');
+    assert.equal(m.barBeat(2.5, 6, 8), '1.6');
+    assert.equal(m.barBeat(3, 3, 4), '2.1');
+    const t = m.createTransport();
+    m.observeTransport(t, true, 0);
+    assert.deepEqual(m.unitState(t, 0), { word: 'PLAYING', tone: 'playing', hollow: true, caption: 'ASSUMED · NO REPLY' });
+    m.observeReturn(t, 'transport', 'start', 0);
+    assert.deepEqual(m.unitState(t, 100), { word: 'PLAYING', tone: 'confirmed', hollow: false, caption: 'DB-01 CONFIRMS' });
+    m.commandTransport(t, 'stop', 200);
+    assert.equal(m.unitState(t, 300).tone, 'pending');
+});
+
+test('readability floor: no text under 8.5 px in any mode; BPM at 18 px or more; SYNC keys 16 px or taller', () => {
+    const d = panel();
+    for (const mode of ['', 'shift', 'bank', 'ptn', 'transp', 'last', 'keys']) {
+        d.ctx.state.mode = mode;
+        d.msg('param', 'bank', 1);
+        const sizes = [...d.paint().svg().matchAll(/font-size="([\d.]+)"/g)].map((x) => Number(x[1]));
+        assert.ok(Math.min(...sizes) >= 8.5, `mode "${mode}": smallest text ${Math.min(...sizes)} px`);
+    }
+    const svg = d.paint().svg();
+    assert.match(svg, /font-size="(1[89]|[2-9]\d)(\.\d+)?"[^>]*>120\.00</, 'BPM readout in the strip');
+    for (const id of ['tlink', 'seq', 'realign']) {
+        const h = d.ctx.hits.find((x) => x.id === id && x.x >= 1128);
+        assert.ok(h && h.h >= 16, `${id} is a key in the right-edge strip, 16 px or taller`);
+    }
 });
 
 // ------------------------------------------------------------------ connection status

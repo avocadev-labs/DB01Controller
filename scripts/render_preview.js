@@ -8,7 +8,7 @@ const {load} = require("../tests/node/support/max_stubs");
 
 const ROOT = path.dirname(__dirname);
 const OUT = path.join(ROOT, "build");
-const W = 1130;
+const W = 1260;
 const H = 169;
 const ZOOM = 2;    // PNG pixels per panel pixel
 fs.mkdirSync(OUT, {recursive: true});

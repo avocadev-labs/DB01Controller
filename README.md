@@ -19,7 +19,10 @@ keys, and glossy MOD/BEND knobs.
 - **Tempo:** the red display shows Live's BPM and is also its tempo control. Drag it up/down or scroll on it
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
-- **SYNC keys** (top edge): **SYNC BPM** links the tempo readout to Live's tempo (off = the readout only shows it).
+- **SYNC strip** (right edge, the same on every Avocado device): RUN lamp, Live's BPM, the SYNC keys, bar.beat and
+  the DB-01's own state word. Colours: red = playing, green = confirmed by the DB-01 (or SYNC on), amber = sent and
+  waiting (or the DB-01 disagrees), ember = paused, grey = off. A hollow outline means **assumed**: the DB-01 didn't
+  report it. **SYNC BPM** links the tempo readout to Live's tempo (off = the readout only shows it).
   **SYNC RUN** lets this device's sequencer play with Live's transport. **RESYNC** resends the DB-01 pattern and
   restarts the unit from step 1 on Live's next bar line (at once, as a Stop, while Live is stopped). The unit's own
   start/stop still comes from Live's MIDI Sync on its port and CLK = MID, which a device cannot switch.

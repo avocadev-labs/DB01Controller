@@ -227,6 +227,64 @@ function confirmation(t, now) {
     return {level: "confirmed", text: "DB-01 OUT: " + (r.state ? r.state.toUpperCase() : "IDLE") + " (LAST HEARD)"};
 }
 
+// ------------------------------------------------------------------ shared performance colours and readouts
+// One colour language on every Avocado device (research report 2026-11-02, section 3.1): red = playing, green =
+// confirmed by the unit / SYNC on, amber = pending or commanded (or the unit disagrees), ember = paused, grey = off.
+// Anything only assumed (the unit can't or didn't report it) is drawn hollow: an outline in its colour.
+var PERF_STYLE = {
+    playing: [1.0, 0.18, 0.12, 1], confirmed: [0.38, 0.86, 0.46, 1], pending: [1.0, 0.62, 0.15, 1],
+    paused: [0.9, 0.35, 0.25, 1], off: [0.55, 0.55, 0.57, 1]
+};
+var MIN_TEXT_PX = 8.5;              // readability floor: no label is drawn smaller; longer ones are cut with "\u2026"
+
+/**
+ * Fits a label into maxW: shrinks it, but never below MIN_TEXT_PX, then cuts it with "\u2026".
+ * @param str      the label
+ * @param size     wanted font size (px, already at least MIN_TEXT_PX)
+ * @param maxW     available width, or 0 for no limit
+ * @param measure  function (text, size) -> width
+ * @return {text, size}
+ */
+function fitLabel(str, size, maxW, measure) {
+    var w = measure(str, size);
+    if (!maxW || w <= maxW) return {text: str, size: size};
+    var smaller = Math.max(MIN_TEXT_PX, size * maxW / w);
+    if (measure(str, smaller) <= maxW) return {text: str, size: smaller};
+    var n = str.length - 1;
+    while (n > 1 && measure(str.slice(0, n).replace(/\s+$/, "") + "\u2026", smaller) > maxW) n--;
+    return {text: str.slice(0, n).replace(/\s+$/, "") + "\u2026", size: smaller};
+}
+
+/**
+ * Live's song position as the strip shows it: 1-based "bar.beat" in the current time signature.
+ * @param songTime  beats (quarter notes) from Live
+ */
+function barBeat(songTime, numerator, denominator) {
+    var beatLen = 4 / (denominator || 4);
+    var barLen = (numerator || 4) * beatLen;
+    var t = Math.max(0, songTime + 1e-6);
+    return (Math.floor(t / barLen) + 1) + "." + (Math.floor((t % barLen) / beatLen) + 1);
+}
+
+/**
+ * The DB-01's own state for the strip: what it should be doing (it follows Live's MIDI Sync) and how sure we are.
+ * @return {word, tone: key of PERF_STYLE, hollow: bool (assumed, the unit didn't report), caption}
+ */
+function unitState(t, now) {
+    var s = transportState(t);
+    if (t.pending) {
+        return {word: t.pending.cmd === "stop" ? "STOPPING" : "STARTING", tone: "pending", hollow: false,
+            caption: "SENT TO LIVE \xb7 WAITING"};
+    }
+    var word = {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
+    var tone = s === "playing" ? "playing" : s === "paused" ? "paused" : "off";
+    var conf = confirmation(t, now);
+    if (conf.level === "confirmed") return {word: word, tone: "confirmed", hollow: false, caption: "DB-01 CONFIRMS"};
+    if (conf.level === "conflict") return {word: word, tone: "pending", hollow: false, caption: "DB-01 DISAGREES"};
+    if (conf.level === "silent") return {word: word, tone: "pending", hollow: true, caption: "DB-01 OUT SILENT"};
+    return {word: word, tone: tone, hollow: true, caption: "ASSUMED \xb7 NO REPLY"};
+}
+
 // ------------------------------------------------------------------ is the DB-01 reachable?
 // The DB-01 is DIN-only behind one DOREMiDi cable that moves between synths, so the Mac can only see the cable
 // (Max's MIDI device list), Avocado MIDI Identity's naming of it (db01-monitor via node) and, best of all, MIDI the
@@ -347,7 +405,8 @@ if (typeof module !== "undefined") {
         commandTransport: commandTransport, expireTransport: expireTransport, observeReturn: observeReturn,
         transportState: transportState, lamps: lamps, confirmation: confirmation, stepKeyAction: stepKeyAction,
         modeLights: modeLights, modeDisplay: modeDisplay, transposeDisplay: transposeDisplay, KEYBOARD_LAYOUT: KEYBOARD_LAYOUT,
-        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus
+        KEYBOARD_BASE: KEYBOARD_BASE, displayCaption: displayCaption, portFacts: portFacts, linkStatus: linkStatus,
+        PERF_STYLE: PERF_STYLE, MIN_TEXT_PX: MIN_TEXT_PX, fitLabel: fitLabel, barBeat: barBeat, unitState: unitState
     };
 }
 
@@ -366,7 +425,7 @@ mgraphics.init();
 mgraphics.relative_coords = 0;
 mgraphics.autofill = 0;
 
-var VW = 1130;          // design size; the drawing scales to the box
+var VW = 1260;          // design size; the drawing scales to the box
 var VH = 169;
 var FRAME_MS = 33;          // poll + animation rate while something moves (playing, pulses, presses)
 var IDLE_MS = 250;          // poll rate while nothing moves; nothing is painted then
@@ -378,7 +437,13 @@ var DISPLAY_MS = 1500;
 var DRAG_START_PX = 3;
 var PX_PER_SEMITONE = 4;
 var FONT_BUMP = 2;          // every label two points above its design size, for legibility at Live's device height
-var DOME_LABEL_W = 48;      // the two encoders sit 58 apart
+var DOME_LABEL_W = 62;      // the two encoders sit 66 apart
+var ENC_X = 576;            // SELECT/GATE encoder; BACK/NOTE sits ENC_PITCH to its right
+var ENC_PITCH = 66;
+var INFO_X = 686;           // step info column, up to the PATTERN section rule
+var INFO_W = 226;
+var ROUND_R = 8;            // round keys: 16 px tall
+var LED_R = 3.5;            // every lamp at least this big
 var STATUS_W = 178;         // transport text column, up to the red display
 var ENCODER_DRAG_PX = 3;    // vertical pixels per encoder unit
 var MIN_TEMPO = 20;         // Live's tempo range
@@ -386,34 +451,37 @@ var MAX_TEMPO = 999;
 var KEY_X = 270;            // first step key
 var KEY_PITCH = 40;
 var KEY_Y = 104;
-var SYNC_X = 505;           // SYNC keys along the top edge, between CLK and the wordmark
-var SYNC_Y = 3;
-var SYNC_H = 12;
+var RULES = [264, 916, 1128];   // printed section rules: status | panel | DB-01 PATTERN | SYNC strip
+var STRIP_X = 1136;         // the shared SYNC/transport strip along the right edge (same on every Avocado device)
+var STRIP_W = 116;
+var SYNC_H = 18;            // SYNC keys
 var BANK_X = 926;           // bank A\u2013H buttons under the DB-01 PATTERN display
-var BANK_Y = 64;
+var BANK_Y = 62;
 var BANK_W = 20;
-var BANK_H = 13;
+var BANK_H = 16;
 var BANK_PITCH = 23;
 var KEY_LEFT = 28;          // Max [key] codes for the arrow keys
 var KEY_RIGHT = 29;
 var KEY_ENTER = 13;
 var KEY_ESC = 27;
 var BEAT_KEYS = 4;          // every 4th trigger is a white beat key
+var KEYROW_Y = 88;          // round transport/BAR/OCT keys above the step keys
 var BEZEL = 32;
+var CAP_R = 10.5;           // the round cap on a step key, small enough to leave the step number readable
 var LINK_DIM = 0.45;        // grey wash alpha while the DB-01 isn't reachable
-var LINK_X = 776;           // NOT CONNECTED label, on the BASSLINE wordmark clear of the SYNC keys
-var LINK_Y = 6;
-var LINK_W = 186;
-var LINK_H = 16;
+var LINK_X = 760;           // NOT CONNECTED label, on the BASSLINE wordmark
+var LINK_Y = 3;
+var LINK_W = 290;
+var LINK_H = 19;
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
     dim: [0.47, 0.47, 0.5, 1], faint: [0.30, 0.30, 0.32, 1], white: [0.95, 0.95, 0.96, 1],
-    red: [1.0, 0.18, 0.12, 1], redGlow: [1.0, 0.12, 0.06, 1], amber: [1.0, 0.62, 0.15, 1],
-    green: [0.38, 0.86, 0.46, 1], segOff: [0.20, 0.04, 0.03, 1],
+    red: PERF_STYLE.playing, redGlow: [1.0, 0.12, 0.06, 1], amber: PERF_STYLE.pending,
+    green: PERF_STYLE.confirmed, ember: PERF_STYLE.paused, segOff: [0.20, 0.04, 0.03, 1],
     capOff: [0.62, 0.62, 0.64, 1], capOffEdge: [0.38, 0.38, 0.40, 1],
     coral: [1.0, 0.42, 0.34, 1], coralGlow: [1.0, 0.32, 0.22, 1],   // lit step keys and lamps, as on the unit
-    grey: [0.55, 0.55, 0.57, 1], black: [0.02, 0.02, 0.025, 1]
+    grey: PERF_STYLE.off, black: [0.02, 0.02, 0.025, 1]
 };
 
 var state = {
@@ -423,17 +491,18 @@ var state = {
     realignAt: null, shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
     outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9},
-    link: {ports: null, scanning: [], helper: null, heardAt: -1e9}   // linkStatus() input
+    link: {ports: null, scanning: [], helper: null, heardAt: -1e9},   // linkStatus() input
+    sig: {num: 4, den: 4}       // Live's time signature, for bar.beat
 };
 for (var c0 = 0; c0 < STEP_KEYS; c0++) state.cells.push({on: 0, note: 48, gate: 50});
 var transport = createTransport();
 var song = null;
 var hits = [];
-var hitsDirty = true;
+var hitsDirty = true;       // hit rects are rebuilt by the next paint only after a change (or a resize)
 var collecting = false;     // hit() records only during a paint that rebuilds the hit rects
 var G = mgraphics;          // where the drawing helpers draw: the jsui, or the offscreen shell while it is built
 var shellPass = false;      // true while the static layer is drawn into the shell image
-var shell = {image: null, density: 0};       // hit rects are rebuilt by the next paint only after a change (or a resize)
+var shell = {image: null, density: 0};
 var frameTask = null;
 var lastFrameKey = "";
 var drag = null;
@@ -465,6 +534,10 @@ function bang() {
     song.property = "is_playing";
     var tempoApi = new LiveAPI(onTempo, "live_set");
     tempoApi.property = "tempo";
+    var numApi = new LiveAPI(onSignature, "live_set");
+    numApi.property = "signature_numerator";
+    var denApi = new LiveAPI(onSignature, "live_set");
+    denApi.property = "signature_denominator";
     frameTask = new Task(frame, this);
     frameTask.interval = FRAME_MS;
     frameTask.repeat();
@@ -486,8 +559,12 @@ function frameKey(t) {
     var s = transportState(transport);
     var blinks = s === "paused" || (s === "playing" && state.meta.pos >= 0);
     return [s, l.play, l.stop, transport.warning, confirmation(transport, t).text, blinks ? Math.floor(t / BLINK_MS) % 2 : "",
-        t - state.display.at < DISPLAY_MS, state.realignAt, transport.ret.clockBpm > 0, linkStatus(state.link, t).reason,
+        t - state.display.at < DISPLAY_MS, state.realignAt, songPosition(), transport.ret.clockBpm > 0, linkStatus(state.link, t).reason,
         animating(t)].join("|");
+}
+
+function songPosition() {
+    return barBeat(transport.songTime, state.sig.num, state.sig.den);
 }
 
 /** Continuous animations (pending pulse, key press, LED flash fade): these need every frame while they last. */
@@ -507,6 +584,13 @@ function onSong(args) {
 function onTempo(args) {
     if (args[0] !== "tempo") return;
     state.tempo = Number(args[1]);
+    invalidate();
+}
+
+function onSignature(args) {
+    if (args[0] === "signature_numerator") state.sig.num = Number(args[1]);
+    else if (args[0] === "signature_denominator") state.sig.den = Number(args[1]);
+    else return;
     invalidate();
 }
 
@@ -726,20 +810,27 @@ function circle(cx, cy, r) {
     G.ellipse(cx - r, cy - r, r * 2, r * 2);
 }
 
-/** Draws one label; a label wider than maxW (optional) is set smaller so it never runs into its neighbour. */
+/**
+ * Draws one label at its design size + FONT_BUMP, never below MIN_TEXT_PX. A label wider than maxW (optional) is set
+ * smaller down to that floor, then cut with "\u2026", so it never runs into its neighbour.
+ * @return the drawn width
+ */
 function text(str, x, y, size, color, align, font, maxW) {
     var g = G;
     g.select_font_face(font || "Arial Bold");
-    g.set_font_size(size + FONT_BUMP);
+    var fit = fitLabel(String(str), Math.max(MIN_TEXT_PX, size + FONT_BUMP), maxW || 0, measureText);
+    g.set_font_size(fit.size);
+    str = fit.text;
     var w = g.text_measure(str)[0];
-    if (maxW && w > maxW) {
-        g.set_font_size((size + FONT_BUMP) * maxW / w);
-        w = g.text_measure(str)[0];
-    }
     setc(color);
     g.move_to(align === "center" ? x - w / 2 : align === "right" ? x - w : x, y);
     g.show_text(str);
     return w;
+}
+
+function measureText(str, size) {
+    G.set_font_size(size);
+    return G.text_measure(str)[0];
 }
 
 function glow(cx, cy, r, color, strength) {
@@ -769,21 +860,21 @@ function pressed(id, t) {
 function roundKey(id, cx, cy, symbol, label, lit, color, t) {
     var g = G;
     if (shellPass) {   // the printed legend under the key never changes
-        if (symbol) drawSymbol(symbol, cx, cy + 15.5);
-        if (label) text(label, cx, cy + (symbol ? 25 : 17), 6.5, C.legend, "center");
+        if (symbol) drawSymbol(symbol, cx, cy + ROUND_R + 8);
+        if (label) text(label, cx, cy + ROUND_R + (symbol ? 18 : 11), 6.5, C.legend, "center");
         return;
     }
     var press = pressed(id, t) ? 1 : 0;
     if (lit > 0) glow(cx, cy, 15, color, lit);
     setc([0, 0, 0, 0.6]);
-    circle(cx, cy + 1.2, 7.5);
+    circle(cx, cy + 1.2, ROUND_R + 0.5);
     g.fill();
     var top = lit > 0 ? mix(C.capOff, mix(color, C.white, 0.35), lit) : [0.50, 0.50, 0.52, 1];
     var bottom = lit > 0 ? mix([0.25, 0.25, 0.27, 1], color, lit) : [0.27, 0.27, 0.29, 1];
-    radial(cx - 2, cy - 2.5 + press, 0.5, 10, [[0, top], [1, bottom]]);
-    circle(cx, cy + press, 7 - press * 0.4);
+    radial(cx - 2, cy - 2.5 + press, 0.5, ROUND_R + 3, [[0, top], [1, bottom]]);
+    circle(cx, cy + press, ROUND_R - press * 0.4);
     g.fill();
-    hit(id, cx - 10, cy - 10, 20, 20);
+    hit(id, cx - ROUND_R - 3, cy - ROUND_R - 3, ROUND_R * 2 + 6, ROUND_R * 2 + 6);
 }
 
 // Panel legends drawn as shapes (the DB-01 prints \u25b7 \u25a1 \u25cb and \u25c2 \u25b8 under its keys).
@@ -814,9 +905,9 @@ function drawSymbol(symbol, cx, cy) {
         g.close_path();
         g.fill();
     } else if (symbol === "shift") {
-        g.rectangle(cx - 11, cy - 4.5, 22, 9.5);
+        g.rectangle(cx - 15, cy - 5, 30, 10.5);
         g.stroke();
-        text("SHIFT", cx, cy + 2.6, 6, C.legend, "center");
+        text("SHIFT", cx, cy + 3, 6.5, C.legend, "center");
     }
 }
 
@@ -825,7 +916,7 @@ function dome(id, cx, cy, r, value01, label, sub, t) {
     var g = G;
     if (!shellPass) {
         domeKnob(cx, cy, r, value01);
-        if (sub) text(sub, cx, cy + r + 22, 6, C.dim, "center", null, DOME_LABEL_W);
+        if (sub) text(sub, cx, cy + r + 23, 6.5, C.dim, "center", null, DOME_LABEL_W);
         hit(id, cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 14);
         return;
     }
@@ -913,10 +1004,10 @@ function drawShell() {
     g.stroke();
     // section rules, like the panel's printed groups
     setc([1, 1, 1, 0.06]);
-    g.move_to(264, 10);
-    g.line_to(264, VH - 10);
-    g.move_to(916, 10);
-    g.line_to(916, VH - 10);
+    for (var i = 0; i < RULES.length; i++) {
+        g.move_to(RULES[i], 10);
+        g.line_to(RULES[i], VH - 10);
+    }
     g.stroke();
 }
 
@@ -993,17 +1084,15 @@ function drawIdentity(t) {
         drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
         text("BASSLINE  \xb7  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
         text("CH", 12, 119, 7, C.dim, "left");
-        text("DRAG \u2195 NOTE \xb7 CMD-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 152, 6, C.dim, "left");
+        text("DRAG \u2195 NOTE \xb7 CMD-DRAG GATE \xb7 SHIFT + KEY = LEGEND", 12, 154, 6.5, C.dim, "left", null, RULES[0] - 18);
         return;
     }
     for (var k = 0; k < 4; k++) {
         var y = 46 + k * 13;
-        led(15, y - 2, 2.4, state.dots[k], 0.9);
-        var row = state.rows[k] || "\u2026";
-        text(row.length > 54 ? row.slice(0, 53) + "\u2026" : row, 22, y, 7, C.legend, "left");
+        led(16, y - 3, LED_R, state.dots[k], 0.9);
+        text(state.rows[k] || "\u2026", 24, y, 7, C.legend, "left", null, RULES[0] - 30);
     }
-    if (state.warn) text(state.warn.length > 56 ? state.warn.slice(0, 55) + "\u2026" : state.warn, 12, 101, 6.5,
-        C.amber, "left");
+    if (state.warn) text(state.warn, 12, 101, 6.5, C.amber, "left", null, RULES[0] - 18);
     text(String(state.params.chan), 50, 119, 9, C.white, "center", "Menlo Bold");
 }
 
@@ -1016,11 +1105,10 @@ function drawLegends(t) {
     ];
     for (var i = 0; i < items.length; i++) {
         var x = 282 + i * 92;
-        if (shellPass) text(items[i][0], x + 6, 12, 6.5, C.legend, "left");
-        else led(x, 9, 2.2, items[i][1], items[i][2]);
+        if (shellPass) text(items[i][0], x + 7, 13, 6.5, C.legend, "left");
+        else led(x, 9.5, LED_R, items[i][1], items[i][2]);
     }
-    if (shellPass) drawWordmark("BASSLINE", 760, 7, 10, C.legend, 1.15, "center");
-    drawSyncKeys(t);
+    if (shellPass) drawWordmark("BASSLINE", LINK_X, 7, 10, C.legend, 1.15, "center");
 }
 
 function drawTransportText(t) {
@@ -1029,14 +1117,19 @@ function drawTransportText(t) {
     var s = transportState(transport);
     var word = l.play === "pending" ? (transport.pending.cmd === "stop" ? "STOPPING" : "STARTING")
         : {playing: "PLAYING", paused: "PAUSED", stopped: "STOPPED", unknown: "WAITING"}[s];
-    var colour = l.play === "pending" ? C.amber : s === "playing" ? C.red : s === "paused" ? [0.9, 0.35, 0.25, 1] : C.legend;
+    var colour = l.play === "pending" ? C.amber : s === "playing" ? C.red : s === "paused" ? C.ember : C.legend;
     text(word, 276, 42, 11, colour, "left");
     text(l.source === "commanded" ? "SENT TO LIVE \xb7 WAITING" : l.source === "observed"
         ? "LIVE TRANSPORT \xb7 OBSERVED" : "NO TRANSPORT YET", 276, 53, 6.5, C.dim, "left");
     var conf = confirmation(transport, t);
     var cc = conf.level === "confirmed" ? C.green : conf.level === "none" ? C.dim : C.amber;
-    text(conf.text, 276, 63, 6.5, cc, "left", null, STATUS_W);
-    if (transport.warning) text(transport.warning, 276, 73, 6.5, C.amber, "left", null, STATUS_W);
+    // a long report goes on two lines at its " \xb7 " rather than being cut
+    var parts = conf.text.split(" \xb7 ");
+    G.select_font_face("Arial Bold");
+    var wrap = parts.length > 1 && measureText(conf.text, MIN_TEXT_PX) > STATUS_W;
+    text(wrap ? parts[0] + " \xb7" : conf.text, 276, 63, 6.5, cc, "left", null, STATUS_W);
+    if (wrap) text(parts.slice(1).join(" \xb7 "), 276, 72, 6.5, cc, "left", null, STATUS_W);
+    if (transport.warning) text(transport.warning, 276, wrap ? 81 : 73, 6.5, C.amber, "left", null, STATUS_W);
 }
 
 function drawDisplay(t) {
@@ -1055,30 +1148,31 @@ function drawDisplay(t) {
     }
     sevenSegment(462, 30, 17, 30, str, C.red);
     if (kind === "tempo") hit("tempo", 455, 24, 84, 44);
-    text(displayCaption(kind), 497, 78, 6.5, C.dim, "center");
+    text(displayCaption(kind), 497, 76, 6.5, C.dim, "center");
 }
 
 function drawEncoders(t) {
     var cell = state.meta.sel >= 0 ? state.cells[state.meta.sel] : null;
     var gate = cell ? cell.gate : state.params.gate, note = cell ? cell.note : state.params.note;
-    dome("enc-gate", 572, 46, 14, (gate - MIN_GATE) / (TIE_GATE - MIN_GATE), "SELECT/GATE", gate >= TIE_GATE ? "TIE"
+    dome("enc-gate", ENC_X, 46, 14, (gate - MIN_GATE) / (TIE_GATE - MIN_GATE), "SELECT/GATE", gate >= TIE_GATE ? "TIE"
         : gate + "%", t);
-    dome("enc-note", 630, 46, 14, note / 127, "BACK/NOTE", noteName(note), t);
+    dome("enc-note", ENC_X + ENC_PITCH, 46, 14, note / 127, "BACK/NOTE", noteName(note), t);
 }
 
 function drawStepInfo() {
     if (shellPass) return;
-    var x = 672;
-    text(state.info || "STEP --", x, 40, 7.5, C.white, "left");
+    var x = INFO_X;
+    text(state.info || "STEP --", x, 30, 7.5, C.white, "left", null, INFO_W);
     var p = state.params;
-    var w = text("SLOT " + (p.slot + 1) + " \xb7 LEN " + state.meta.length + " \xb7 TRANSP " + (p.transpose > 0 ? "+" : "")
-        + p.transpose + " \xb7 ", x, 52, 6.5, C.legend, "left");
+    text("SLOT " + (p.slot + 1) + " \xb7 LEN " + state.meta.length + " \xb7 TRANSP " + (p.transpose > 0 ? "+" : "")
+        + p.transpose, x, 44, 6.5, C.legend, "left", null, INFO_W);
     // FOLLOW and SEQ are click toggles (their SHIFT keys became the DB-01's own legends)
-    var fw = text("FOLLOW " + (p.follow ? "ON" : "OFF"), x + w, 52, 6.5, p.follow ? C.white : C.legend, "left");
-    hit("follow", x + w - 2, 44, fw + 4, 11);
-    var sw = text(!p.seq ? "SEQUENCER OFF" : transport.playing ? "SEQUENCER PLAYING" : "SEQUENCER READY", x, 63, 6.5,
-        p.seq && transport.playing ? C.green : C.dim, "left");
-    hit("seq", x - 2, 55, sw + 4, 11);
+    var fw = text("FOLLOW " + (p.follow ? "ON" : "OFF"), x, 57, 6.5, p.follow ? C.white : C.legend, "left");
+    hit("follow", x - 2, 48, fw + 4, 12);
+    var sx = x + fw + 14;
+    var sw = text(!p.seq ? "SEQUENCER OFF" : transport.playing ? "SEQUENCER PLAYING" : "SEQUENCER READY", sx, 57, 6.5,
+        p.seq && transport.playing ? C.green : C.dim, "left", null, x + INFO_W - sx);
+    hit("seq", sx - 2, 48, sw + 4, 12);
 }
 
 function keyCenter(k) {
@@ -1088,28 +1182,28 @@ function keyCenter(k) {
 function drawKeyRow(t) {
     var l = lamps(transport);
     var blink = (Math.floor(t / BLINK_MS) % 2) ? 1 : 0.25;
-    roundKey("shift", keyCenter(0), 90, "shift", "", state.mode ? 1 : 0, C.amber, t);
-    roundKey("play", keyCenter(1), 90, "play", "", l.play === "red" ? 1 : l.play === "blink" ? blink * 0.8
+    roundKey("shift", keyCenter(0), KEYROW_Y, "shift", "", state.mode ? 1 : 0, C.amber, t);
+    roundKey("play", keyCenter(1), KEYROW_Y, "play", "", l.play === "red" ? 1 : l.play === "blink" ? blink * 0.8
         : l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.play === "pending" ? C.amber : C.coral, t);
-    roundKey("stop", keyCenter(2), 90, "stop", "", l.stop === "red" ? 1 : l.stop === "dim" ? 0.35
+    roundKey("stop", keyCenter(2), KEYROW_Y, "stop", "", l.stop === "red" ? 1 : l.stop === "dim" ? 0.35
         : l.stop === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : 0, l.stop === "pending" ? C.amber : C.coral, t);
-    roundKey("cont", keyCenter(3), 90, "cont", "", 0, C.red, t);
-    roundKey("barleft", keyCenter(12), 90, "left", "", 0, C.red, t);
-    roundKey("barright", keyCenter(13), 90, "right", "", 0, C.red, t);
-    roundKey("octdown", keyCenter(14), 90, "", "-1 OCT", 0, C.red, t);
-    roundKey("octup", keyCenter(15), 90, "", "+1 OCT", 0, C.red, t);
+    roundKey("cont", keyCenter(3), KEYROW_Y, "cont", "", 0, C.red, t);
+    roundKey("barleft", keyCenter(12), KEYROW_Y, "left", "", 0, C.red, t);
+    roundKey("barright", keyCenter(13), KEYROW_Y, "right", "", 0, C.red, t);
+    roundKey("octdown", keyCenter(14), KEYROW_Y, "", "-1 OCT", 0, C.red, t);
+    roundKey("octup", keyCenter(15), KEYROW_Y, "", "+1 OCT", 0, C.red, t);
     // bar LEDs: the page shown (lit) and the bar playing (blinks, like the DB-01's BAR keys)
     if (shellPass) {
-        text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 108, 6.5, C.legend, "center");
+        text("BAR", (keyCenter(12) + keyCenter(13)) / 2, 106, 6.5, C.legend, "center");
         return;
     }
     var playingPage = state.meta.pos >= 0 ? Math.floor((state.meta.first + state.meta.pos) / STEP_KEYS) : -1;
     var pages = Math.ceil(state.meta.length / STEP_KEYS);
     for (var p = 0; p < PAGES; p++) {
-        var x = keyCenter(6) + p * 22;
+        var x = keyCenter(5) + p * 22;   // clear of the SELECT/GATE encoder's value
         var on = p === state.meta.page ? 1 : p === playingPage && transport.playing ? blink : p < pages ? 0.15 : 0;
-        led(x, 87, 2.6, C.red, on);
-        text(String(p + 1), x, 98, 6.5, p < pages ? C.legend : C.faint, "center");
+        led(x, 86, LED_R, C.red, on);
+        text(String(p + 1), x, 99, 6.5, p < pages ? C.legend : C.faint, "center");
         hit("bar", x - 9, 80, 18, 20, p);
     }
 }
@@ -1123,6 +1217,23 @@ function drawTrigger(bx, by, beat) {
     roundRect(bx + 0.4, by + 0.4, BEZEL - 0.8, BEZEL - 0.8, 2);
     G.set_line_width(0.8);
     G.stroke();
+}
+
+/**
+ * Under a step key: its note name and, dimmed, the DB-01's SHIFT legend (cut to fit). On the SHIFT layer the note
+ * names give way to the legends, two-word ones on two lines, so none has to be cut there.
+ */
+function drawKeyLegend(k, cx, y, lit) {
+    var legend = SHIFT_KEYS[k].label;
+    if (state.mode !== "shift") {
+        text(noteName(state.cells[k].note), cx, y + 9, 7, lit ? C.white : C.dim, "center");
+        text(legend, cx, y + 18.5, 6.5, C.dim, "center", null, KEY_PITCH - 3);
+        return;
+    }
+    var colour = SHIFT_KEYS[k].kind === "none" ? C.faint : C.amber;
+    var words = legend.split(" ");
+    if (words.length > 1) text(words[0], cx, y + 9, 6.5, colour, "center", null, KEY_PITCH - 3);
+    text(words.slice(words.length > 1 ? 1 : 0).join(" "), cx, y + 18.5, 6.5, colour, "center", null, KEY_PITCH - 3);
 }
 
 function drawStepKeys(t) {
@@ -1144,7 +1255,7 @@ function drawStepKeys(t) {
             continue;
         }
         if (heat > 0) glow(cx, by + BEZEL / 2, 22, C.coralGlow, heat * 0.8);
-        var r = 11.5 - press * 0.6;
+        var r = CAP_R - press * 0.6;
         var hot = mix(C.coral, C.white, 0.55);
         radial(cx - 3, by + BEZEL / 2 - 4 + press, 0.5, r * 1.5, [[0, heat > 0 ? mix(C.capOff, hot, heat) : [0.80, 0.80, 0.82, 1]],
             [0.6, heat > 0 ? mix(C.capOff, C.coral, heat) : C.capOff], [1, heat > 0 ? mix(C.capOffEdge, [0.62, 0.12, 0.08, 1], heat)
@@ -1156,7 +1267,7 @@ function drawStepKeys(t) {
             roundRect(bx, by, BEZEL, BEZEL, 2);
             g.fill();
         }
-        text(String(abs + 1), bx + 2, by + 7, 5.5, beat ? [0.3, 0.3, 0.32, 1] : C.legend, "left");
+        text(String(abs + 1), bx + 1.5, by + 8.5, 6.5, beat ? [0.3, 0.3, 0.32, 1] : C.legend, "left");
         // gate bar along the bezel's bottom edge; TIE = full width plus a link to the next key
         setc(cell.on ? [0.85, 0.12, 0.08, 1] : [0.35, 0.35, 0.37, 1]);
         g.rectangle(bx + 3, by + BEZEL - 3.5, (BEZEL - 6) * Math.min(cell.gate, TIE_GATE) / TIE_GATE, 1.6);
@@ -1168,19 +1279,16 @@ function drawStepKeys(t) {
             g.line_to(bx + KEY_PITCH + 2, by + BEZEL - 2.6);
             g.stroke();
         }
-        text(noteName(cell.note), cx, by + BEZEL + 9, 7, cell.on && inLen ? C.white : C.dim, "center");
-        var legend = SHIFT_KEYS[k].label;
-        var legendColour = state.mode !== "shift" ? C.dim : SHIFT_KEYS[k].kind === "none" ? C.faint : C.amber;
-        text(legend, cx, by + BEZEL + 18, 6, legendColour, "center", null, KEY_PITCH - 9);
+        drawKeyLegend(k, cx, by + BEZEL, cell.on && inLen);
         hit("key", bx, by, BEZEL, BEZEL, k);
     }
 }
 
 function drawRight(t) {
     var p = state.params;
-    roundKey("sendpc", 1004, 44, "", "SEND", 0, C.red, t);
-    roundKey("autopc", 1034, 44, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
-    roundKey("panic", 1064, 44, "", "PANIC", 0, C.red, t);
+    roundKey("sendpc", 1002, 37, "", "SEND", 0, C.red, t);
+    roundKey("autopc", 1036, 37, "", "AUTO", p.autopc ? 1 : 0, C.amber, t);
+    roundKey("panic", 1070, 37, "", "PANIC", 0, C.red, t);
     dome("mod", 954, 104, 16, p.mod / 127, "MOD", "CC1 \xb7 " + Math.round(p.mod), t);
     dome("bend", 1014, 104, 16, (p.bend + 8192) / 16383, "BEND", "PITCH BEND", t);
     if (shellPass) {
@@ -1208,18 +1316,49 @@ function rectKey(id, x, y, w, h, label, lit, color, t, arg) {
     setc(lit ? color : press ? C.grey : C.faint);
     roundRect(x, y, w, h, 2);
     G.fill();
-    text(label, x + w / 2, y + h - 3, 6, lit ? C.white : C.legend, "center", null, w - 4);
+    text(label, x + w / 2, y + h / 2 + 3, 6.5, lit ? C.white : C.legend, "center", null, w - 4);
     hit(id, x, y, w, h, arg);
 }
 
-// SYNC with Live: BPM = the tempo readout sets Live's tempo, RUN = the device's sequencer and transport keys follow
-// Live, RESYNC = resend the DB-01 pattern and restart the unit on the next bar (now, if Live is stopped).
-function drawSyncKeys(t) {
-    var p = state.params;
-    rectKey("tlink", SYNC_X, SYNC_Y, 54, SYNC_H, "SYNC BPM", p.tlink, C.green, t);
-    rectKey("seq", SYNC_X + 58, SYNC_Y, 54, SYNC_H, "SYNC RUN", p.seq, C.green, t);
-    rectKey("realign", SYNC_X + 116, SYNC_Y, 46, SYNC_H, state.realignAt !== null ? "NEXT BAR" : "RESYNC",
+// The shared SYNC/transport strip (same place, order and colours on every Avocado device): RUN lamp, Live's BPM,
+// SYNC BPM (the tempo readout sets Live's tempo), SYNC RUN (the device's sequencer and transport keys follow Live),
+// RESYNC (resend the DB-01 pattern and restart the unit on the next bar, now if Live is stopped), bar.beat and the
+// DB-01's own state word: filled = the unit confirmed it, hollow = assumed (it didn't report).
+function drawStrip(t) {
+    var x = STRIP_X, w = STRIP_W, p = state.params;
+    if (shellPass) {
+        text("BPM", x + w, 29, 6.5, C.dim, "right");
+        text("BAR.BEAT", x, 102, 6.5, C.dim, "left");
+        return;
+    }
+    var l = lamps(transport);
+    var lamp = l.play === "pending" ? 0.5 + 0.5 * Math.sin(t / 70) : l.play === "red" ? 1
+        : l.play === "blink" ? (Math.floor(t / BLINK_MS) % 2 ? 0.8 : 0.2) : 0;
+    led(x + 6, 21, 5, l.play === "pending" ? C.amber : l.play === "blink" ? C.ember : C.red, lamp);
+    text(state.tempo > 0 ? state.tempo.toFixed(2) : "---", x + 16, 29, 18, C.white, "left", "Menlo Bold", w - 36);
+    var half = (w - 4) / 2;
+    rectKey("tlink", x, 38, half, SYNC_H, "SYNC BPM", p.tlink, C.green, t);
+    rectKey("seq", x + half + 4, 38, half, SYNC_H, "SYNC RUN", p.seq, C.green, t);
+    rectKey("realign", x, 60, w, SYNC_H, state.realignAt !== null ? "RESYNC \xb7 NEXT BAR" : "RESYNC",
         state.realignAt !== null, C.amber, t);
+    text(songPosition(), x + w, 103, 16, transport.playing ? C.red : C.legend, "right", "Menlo Bold");
+    drawUnitState(unitState(transport, t), x, 112, w, 22);
+}
+
+/** The DB-01's state word as a pill in the shared colour language; hollow when only assumed. */
+function drawUnitState(u, x, y, w, h) {
+    var g = G, colour = PERF_STYLE[u.tone];
+    roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
+    if (u.hollow) {
+        setc(colour);
+        g.set_line_width(1.5);
+        g.stroke();
+    } else {
+        setc(colour);
+        g.fill();
+    }
+    text(u.word, x + w / 2, y + h / 2 + 4.5, 10, u.hollow ? colour : C.black, "center", null, w - 8);
+    text(u.caption, x + w / 2, y + h + 14, 6.5, C.dim, "center", null, w);
 }
 
 /** RESYNC: the unit restarts on Live's next bar line while playing, or is reset at once while stopped. */
@@ -1277,6 +1416,7 @@ function drawSections(t) {
     drawKeyRow(t);
     drawStepKeys(t);
     drawRight(t);
+    drawStrip(t);
 }
 
 /**
@@ -1321,7 +1461,7 @@ function drawLink(status) {
     setc(C.black, 0.85);
     roundRect(LINK_X - LINK_W / 2, LINK_Y, LINK_W, LINK_H, LINK_H / 2);
     g.fill();
-    text(label, LINK_X, LINK_Y + LINK_H / 2 + 2.5, 7, C.amber, "center", undefined, LINK_W - 10);
+    text(label, LINK_X, LINK_Y + LINK_H / 2 + 4, 10, C.amber, "center", undefined, LINK_W - 12);
 }
 
 // ================================================================== input
