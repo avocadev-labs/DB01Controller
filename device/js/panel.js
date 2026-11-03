@@ -63,6 +63,10 @@ var LINK_X = 760;           // NOT CONNECTED label, on the BASSLINE wordmark
 var LINK_Y = 3;
 var LINK_W = 290;
 var LINK_H = 19;
+var BADGE = {x: 12, y: 4, w: 90, h: 31};   // the DB-01 logo plate, top left
+var BADGE_RING = 1.6;
+var BADGE_R = 7;
+var BADGE_KEYS = 14;        // the logo's key row
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
@@ -642,23 +646,25 @@ function glyphWidth(ch, wide) {
  * @param x, y   top-left corner (panel units); align "center" makes x the centre
  * @param h      cap height
  * @param wide   width of the broad letters, in cap heights (1.45 for "DB-01", 1.15 for "BASSLINE")
+ * @param slant  optional forward lean, in cap heights per cap height; a slanted word gets the logo's rounded joins
  * @return the drawn width
  */
-function drawWordmark(word, x, y, h, color, wide, align) {
-    var g = G, i, total = 0;
+function drawWordmark(word, x, y, h, color, wide, align, slant) {
+    var g = G, i, total = 0, lean = slant || 0;
     for (i = 0; i < word.length; i++) total += (glyphWidth(word.charAt(i), wide) + (i ? WORDMARK_GAP : 0)) * h;
     var cx = align === "center" ? x - total / 2 : x;
     g.set_line_width(WORDMARK_STROKE * h);
-    g.set_line_cap("butt");
-    g.set_line_join("miter");
+    g.set_line_cap(lean ? "round" : "butt");
+    g.set_line_join(lean ? "round" : "miter");
     setc(color);
     for (i = 0; i < word.length; i++) {
         var ch = word.charAt(i), w = glyphWidth(ch, wide), paths = glyphPaths(ch, w);
         for (var p = 0; p < paths.length; p++) {
             var pts = paths[p][1];
             for (var k = 0; k < pts.length; k++) {
-                if (k === 0) g.move_to(cx + pts[k][0] * h, y + pts[k][1] * h);
-                else g.line_to(cx + pts[k][0] * h, y + pts[k][1] * h);
+                var px = cx + (pts[k][0] + (1 - pts[k][1]) * lean) * h, py = y + pts[k][1] * h;
+                if (k === 0) g.move_to(px, py);
+                else g.line_to(px, py);
             }
             if (paths[p][0]) g.close_path();
             g.stroke();
@@ -668,13 +674,37 @@ function drawWordmark(word, x, y, h, color, wide, align) {
     return total;
 }
 
+// The DB-01's own logo as the device's name plate: a black plate in a white ring, the slanted "DB-01", a rule and
+// a row of keys under it.
+function drawBadge() {
+    var b = BADGE, g = G, inner = b.w - 2 * BADGE_RING;
+    setc(C.white);
+    roundRect(b.x, b.y, b.w, b.h, BADGE_R);
+    g.fill();
+    setc(C.black);
+    roundRect(b.x + BADGE_RING, b.y + BADGE_RING, inner, b.h - 2 * BADGE_RING, BADGE_R - BADGE_RING);
+    g.fill();
+    drawWordmark("DB-01", b.x + b.w / 2 - 1, b.y + 4, 11, C.white, 1.45, "center", 0.32);
+    g.set_line_width(1);
+    setc(C.white);
+    g.move_to(b.x + BADGE_RING, b.y + 18.5);
+    g.line_to(b.x + b.w - BADGE_RING, b.y + 18.5);
+    g.stroke();
+    var pitch = (inner - 6) / BADGE_KEYS;
+    for (var k = 0; k < BADGE_KEYS; k++) {
+        roundRect(b.x + BADGE_RING + 3 + k * pitch + 0.6, b.y + 21, pitch - 1.2, b.h - 25, 1);
+        g.fill();
+    }
+}
+
 function drawIdentity(t) {
     roundKey("chdown", 34, 116, "left", "", 0, C.amber, t);
     roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
     roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
     if (shellPass) {
-        drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
-        text("BASSLINE  ·  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
+        drawBadge();
+        text("BASSLINE", BADGE.x + BADGE.w + 8, 16, 6.5, C.legend, "left");
+        text("ERICA SYNTHS", BADGE.x + BADGE.w + 8, 28, 6.5, C.dim, "left");
         text("CH", 12, 119, 7, C.dim, "left");
         text("DRAG ↕ NOTE · CMD-DRAG GATE · SHIFT + KEY = LEGEND", 12, 154, 6.5, C.dim, "left", null, RULES[0] - 18);
         return;
