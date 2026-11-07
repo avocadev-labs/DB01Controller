@@ -64,10 +64,6 @@ var LINK_X = 760;           // NOT CONNECTED label, on the BASSLINE wordmark
 var LINK_Y = 3;
 var LINK_W = 290;
 var LINK_H = 19;
-var BADGE = {x: 12, y: 4, w: 90, h: 31};   // the DB-01 logo plate, top left
-var BADGE_RING = 1.6;
-var BADGE_R = 7;
-var BADGE_KEYS = 14;        // the logo's key row
 
 var C = {
     shellTop: [0.075, 0.075, 0.08, 1], shellBottom: [0.035, 0.035, 0.04, 1], legend: [0.86, 0.86, 0.88, 1],
@@ -609,93 +605,100 @@ function drawShell() {
 }
 
 // The unit's lettering ("DB-01", "BASSLINE"): wide squared outline letters, 45° chamfers on outer corners. Drawn as
-// strokes, since jsui can't rely on a custom font. Each glyph is built for a width w (cap height = 1, a = half the
-// stroke, so lines are stroke centrelines); paths are [closed, points].
-var WORDMARK_STROKE = 0.2;
-var WORDMARK_GAP = 0.38;
+// strokes, since jsui can't rely on a custom font. Each glyph is built for a width w and stroke s (cap height = 1,
+// a = half the stroke, so lines are stroke centrelines); paths are [closed, points]. Two styles, the same as the
+// Companion's DbFont: the wordmark and the tighter one for printed labels.
+var WORDMARK = {wide: 1.15, stroke: 0.2, gap: 0.38};
+var DB_LABEL = {wide: 0.68, stroke: 0.16, gap: 0.24};
+var DB_CAP = 0.72;          // cap height per point size, so DB labels sit on the sans labels' baseline
 var CHAMFER = 0.27;
 
-function glyphPaths(ch, w) {
-    var a = WORDMARK_STROKE / 2, c = CHAMFER, m = 0.13;
+function glyphPaths(ch, w, s) {
+    var a = s / 2, c = CHAMFER, m = 0.13, R = w - a, mid = w / 2;
     switch (ch) {
-        case "D": return [[true, [[a, a], [w - c, a], [w - a, c], [w - a, 1 - c], [w - c, 1 - a], [a, 1 - a]]]];
-        case "B": return [[true, [[a, a], [w - c, a], [w - a, c], [w - a, 0.5 - m], [w - m - a, 0.5], [w - a, 0.5 + m],
-            [w - a, 1 - c], [w - c, 1 - a], [a, 1 - a]]], [false, [[a, 0.5], [w - m - a, 0.5]]]];
+        case "D": return [[true, [[a, a], [w - c, a], [R, c], [R, 1 - c], [w - c, 1 - a], [a, 1 - a]]]];
+        case "B": return [[true, [[a, a], [w - c, a], [R, c], [R, 0.5 - m], [w - m - a, 0.5], [R, 0.5 + m],
+            [R, 1 - c], [w - c, 1 - a], [a, 1 - a]]], [false, [[a, 0.5], [w - m - a, 0.5]]]];
         case "-": return [[false, [[0.05, 0.5], [w - 0.05, 0.5]]]];
-        case "0": return [[true, [[a, a], [w - a, a], [w - a, 1 - a], [a, 1 - a]]]];
+        case "0": return [[true, [[a, a], [R, a], [R, 1 - a], [a, 1 - a]]]];
         case "1": case "I": return [[false, [[a, 0], [a, 1]]]];
-        case "A": return [[false, [[a, 1], [a, c], [c, a], [w - c, a], [w - a, c], [w - a, 1]]], [false, [[a, 0.56], [w - a, 0.56]]]];
-        case "S": return [[false, [[w, a], [c, a], [a, c], [a, 0.5 - c / 2], [c / 2 + a, 0.5], [w - c / 2 - a, 0.5],
-            [w - a, 0.5 + c / 2], [w - a, 1 - c], [w - c, 1 - a], [0, 1 - a]]]];
-        case "L": return [[false, [[a, 0], [a, 1 - a], [w, 1 - a]]]];
-        case "N": return [[false, [[a, 1], [a, a], [w - c, a], [w - a, c], [w - a, 1]]]];
+        case "A": return [[false, [[a, 1], [a, c], [c, a], [w - c, a], [R, c], [R, 1]]], [false, [[a, 0.56], [R, 0.56]]]];
+        case "C": return [[false, [[w, a], [c, a], [a, c], [a, 1 - c], [c, 1 - a], [w, 1 - a]]]];
         case "E": return [[false, [[w, a], [a, a], [a, 1 - a], [w, 1 - a]]], [false, [[a, 0.5], [w - 0.12, 0.5]]]];
+        case "H": return [[false, [[a, 0], [a, 1]]], [false, [[R, 0], [R, 1]]], [false, [[a, 0.5], [R, 0.5]]]];
+        case "L": return [[false, [[a, 0], [a, 1 - a], [w, 1 - a]]]];
+        case "N": return [[false, [[a, 1], [a, a], [w - c, a], [R, c], [R, 1]]]];
+        case "R": return [[false, [[a, 1], [a, a], [w - c, a], [R, c], [R, 0.5 - c / 2], [w - c / 2, 0.5], [a, 0.5]]],
+            [false, [[w * 0.6, 0.5], [R, 0.5 + c], [R, 1]]]];
+        case "S": return [[false, [[w, a], [c, a], [a, c], [a, 0.5 - c / 2], [c / 2 + a, 0.5], [w - c / 2 - a, 0.5],
+            [R, 0.5 + c / 2], [R, 1 - c], [w - c, 1 - a], [0, 1 - a]]]];
+        case "T": return [[false, [[0, a], [w, a]]], [false, [[mid, a], [mid, 1]]]];
+        case "Y": return [[false, [[a, 0], [mid, 0.5], [R, 0]]], [false, [[mid, 0.5], [mid, 1]]]];
+        case "·": return [[false, [[a, 0.5 - a], [a, 0.5 + a]]]];
         default: return [];
     }
 }
 
-function glyphWidth(ch, wide) {
-    if (ch === "1" || ch === "I") return WORDMARK_STROKE;
-    if (ch === "-") return 1.3;
-    if (ch === "0") return 1.1;
-    return wide;
+function glyphWidth(ch, style) {
+    if (ch === "1" || ch === "I" || ch === "·") return style.stroke;
+    if (ch === " ") return 0.55;
+    if (ch === "-") return Math.min(1.3, style.wide * 1.13);
+    if (ch === "0") return Math.min(1.1, style.wide);
+    return style.wide;
+}
+
+/** @return the width of a word in the lettering, cap height h, panel units */
+function dbWidth(word, h, style) {
+    var total = 0;
+    for (var i = 0; i < word.length; i++) total += (glyphWidth(word.charAt(i), style) + (i ? style.gap : 0)) * h;
+    return total;
 }
 
 /**
- * Draws a word in the unit's lettering.
- * @param word   letters from D B - 0 1 A S L I N E
- * @param x, y   top-left corner (panel units); align "center" makes x the centre
- * @param h      cap height
- * @param wide   width of the broad letters, in cap heights (1.45 for "DB-01", 1.15 for "BASSLINE")
- * @param slant  optional forward lean, in cap heights per cap height; a slanted word gets the logo's rounded joins
+ * Draws a word in the unit's lettering, top-left corner at (x, y), cap height h.
+ * @param style  WORDMARK or DB_LABEL, with an optional `wide` override already applied
  * @return the drawn width
  */
-function drawWordmark(word, x, y, h, color, wide, align, slant) {
-    var g = G, i, total = 0, lean = slant || 0;
-    for (i = 0; i < word.length; i++) total += (glyphWidth(word.charAt(i), wide) + (i ? WORDMARK_GAP : 0)) * h;
-    var cx = align === "center" ? x - total / 2 : x;
-    g.set_line_width(WORDMARK_STROKE * h);
-    g.set_line_cap(lean ? "round" : "butt");
-    g.set_line_join(lean ? "round" : "miter");
+function drawGlyphs(word, x, y, h, color, style) {
+    var g = G, cx = x;
+    g.set_line_width(style.stroke * h);
+    g.set_line_cap("butt");
+    g.set_line_join("miter");
     setc(color);
-    for (i = 0; i < word.length; i++) {
-        var ch = word.charAt(i), w = glyphWidth(ch, wide), paths = glyphPaths(ch, w);
+    for (var i = 0; i < word.length; i++) {
+        var ch = word.charAt(i), w = glyphWidth(ch, style), paths = glyphPaths(ch, w, style.stroke);
         for (var p = 0; p < paths.length; p++) {
             var pts = paths[p][1];
             for (var k = 0; k < pts.length; k++) {
-                var px = cx + (pts[k][0] + (1 - pts[k][1]) * lean) * h, py = y + pts[k][1] * h;
-                if (k === 0) g.move_to(px, py);
-                else g.line_to(px, py);
+                if (k === 0) g.move_to(cx + pts[k][0] * h, y + pts[k][1] * h);
+                else g.line_to(cx + pts[k][0] * h, y + pts[k][1] * h);
             }
             if (paths[p][0]) g.close_path();
             g.stroke();
         }
-        cx += (w + WORDMARK_GAP) * h;
+        cx += (w + style.gap) * h;
     }
-    return total;
+    return dbWidth(word, h, style);
 }
 
-// The DB-01's own logo as the device's name plate: a black plate in a white ring, the slanted "DB-01", a rule and
-// a row of keys under it.
-function drawBadge() {
-    var b = BADGE, g = G, inner = b.w - 2 * BADGE_RING;
-    setc(C.white);
-    roundRect(b.x, b.y, b.w, b.h, BADGE_R);
-    g.fill();
-    setc(C.black);
-    roundRect(b.x + BADGE_RING, b.y + BADGE_RING, inner, b.h - 2 * BADGE_RING, BADGE_R - BADGE_RING);
-    g.fill();
-    drawWordmark("DB-01", b.x + b.w / 2 - 1, b.y + 4, 11, C.white, 1.45, "center", 0.32);
-    g.set_line_width(1);
-    setc(C.white);
-    g.move_to(b.x + BADGE_RING, b.y + 18.5);
-    g.line_to(b.x + b.w - BADGE_RING, b.y + 18.5);
-    g.stroke();
-    var pitch = (inner - 6) / BADGE_KEYS;
-    for (var k = 0; k < BADGE_KEYS; k++) {
-        roundRect(b.x + BADGE_RING + 3 + k * pitch + 0.6, b.y + 21, pitch - 1.2, b.h - 25, 1);
-        g.fill();
-    }
+/**
+ * Draws a word in the wordmark style, as printed on the unit.
+ * @param x, y   top-left corner (panel units); align "center" makes x the centre
+ * @param h      cap height
+ * @param wide   width of the broad letters, in cap heights (1.45 for "DB-01", 1.15 for "BASSLINE")
+ * @return the drawn width
+ */
+function drawWordmark(word, x, y, h, color, wide, align) {
+    var style = {wide: wide, stroke: WORDMARK.stroke, gap: WORDMARK.gap};
+    var total = dbWidth(word, h, style);
+    return drawGlyphs(word, align === "center" ? x - total / 2 : x, y, h, color, style);
+}
+
+/** A printed label in the unit's lettering (the Companion's Face::db); y is the baseline, like text(). */
+function dbText(str, x, y, size, color, align) {
+    var word = String(str).toUpperCase(), h = Math.max(MIN_TEXT_PX, size + FONT_BUMP) * DB_CAP;
+    var w = dbWidth(word, h, DB_LABEL);
+    return drawGlyphs(word, align === "center" ? x - w / 2 : align === "right" ? x - w : x, y - h, h, color, DB_LABEL);
 }
 
 function drawIdentity(t) {
@@ -703,9 +706,8 @@ function drawIdentity(t) {
     roundKey("chup", 66, 116, "right", "", 0, C.amber, t);
     roundKey("route", 92, 116, "", "ROUTE", 0, C.amber, t);
     if (shellPass) {
-        drawBadge();
-        text("BASSLINE", BADGE.x + BADGE.w + 8, 16, 6.5, C.legend, "left");
-        text("ERICA SYNTHS", BADGE.x + BADGE.w + 8, 28, 6.5, C.dim, "left");
+        drawWordmark("DB-01", 13, 9, 12, C.white, 1.45);
+        dbText("BASSLINE  ·  ERICA SYNTHS", 12, 32, 6.5, C.dim, "left");
         text("CH", 12, 119, 7, C.dim, "left");
         text("DRAG ↕ NOTE · CMD-DRAG GATE · SHIFT + KEY = LEGEND", 12, 154, 6.5, C.dim, "left", null, RULES[0] - 18);
         return;
