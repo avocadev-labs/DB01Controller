@@ -56,6 +56,9 @@ Per the manual, the OUT sends clock, notes and glide. The firmware sends:
 - F8 clock, FA, FB and FC; a restart is sent as FC then FA.
 - Note On always at velocity 127, Note Off as 0x80 with velocity 0. Note numbers include the MIDI Note Offset
   setting.
+- NOTE LINK relies on that velocity: a note-on heard on the return path at any velocity but ours (100) is the DB-01's
+  own and is written into the device pattern (sounding step while running, selected step while stopped). Gates are
+  not captured: the OUT sends a note-off only when the note changes.
 - A note-off only when the note changes. So the DB-01's own legato reaches its OUT as overlapping notes (inferred).
 
 No CC, PC or SysEx transmission was found; that search was not exhaustive. The device shows whatever arrives on the

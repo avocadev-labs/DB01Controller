@@ -22,7 +22,7 @@ const LED_OFF = [0.22, 0.22, 0.23, 1];
 function createController(io) {
     const S = {
         slots: Array.from({ length: C.SLOTS }, P.empty), slot: 0, page: 0, follow: true, seq: true, transpose: 0,
-        channel: 1, bank: 0, ptn: 0, autopc: false, tlink: true, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
+        channel: 1, bank: 0, ptn: 0, autopc: false, tlink: true, nlink: true, mod: 0, bend: 0, sel: 0, pos: -1, clipboard: null,
         armed: false, helper: null, live: null, monitor: { last: '', clockBpm: null },
         pending: [], flushTimer: null, leds: {}, held: null, keyboard: new Set(),
     };
@@ -150,6 +150,7 @@ function createController(io) {
         ptn(v) { S.ptn = Math.max(0, Math.min(C.PATTERNS_PER_BANK - 1, v | 0)); if (S.autopc) sendPattern(); },
         autopc(v) { S.autopc = !!v; },
         tlink(v) { S.tlink = !!v; },
+        nlink(v) { S.nlink = !!v; },
         mod(v) { S.mod = v; send(midi.modWheel(S.channel, v)); },
         bend(v) { S.bend = v; send(midi.pitchBend(S.channel, v)); },
         // selected-step editors and pattern tools
@@ -204,12 +205,24 @@ function createController(io) {
     };
 
     /**
+     * NOTE LINK: a note the DB-01 plays itself lands in the device pattern, at the sounding step while running and at
+     * the selected step while stopped. The DB-01's own note-ons arrive at velocity 127; our notes echo back through its
+     * THRU at the velocity we sent, so only velocities other than ours count. Stored untransposed, so playback repeats
+     * what the unit played.
+     */
+    function captureNote(bytes) {
+        if (!S.nlink || bytes.length < 3 || (bytes[0] & 0xf0) !== 0x90 || bytes[2] === 0 || bytes[2] === C.VELOCITY) return;
+        const step = S.pos >= 0 ? S.pos : S.sel;
+        commit(P.placeNote(current(), step, bytes[1] - S.transpose));
+    }
+
+    /**
      * Lines from db01-monitor (already parsed JSON). Return-path events also go to the panel as 'ret', which shows them
      * as the DB-01's own report beside Live's transport (clock bpm -1 = pulses stopped).
      */
     function helperLine(line) {
         if (line.type === 'status') { S.helper = line; emitLink(); }
-        else if (line.type === 'midi') { S.monitor.last = notes.describe(line.bytes); flash('ledin'); emit('ret', 'midi', ...line.bytes); }
+        else if (line.type === 'midi') { S.monitor.last = notes.describe(line.bytes); flash('ledin'); emit('ret', 'midi', ...line.bytes); captureNote(line.bytes); }
         else if (line.type === 'clock') { S.monitor.clockBpm = line.bpm; emit('ret', 'clock', line.bpm === null ? -1 : line.bpm); }
         else if (line.type === 'transport') { S.monitor.last = `DB-01 OUT ${line.state}`; emit('ret', 'transport', line.state); }
         drawStatus();

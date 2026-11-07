@@ -270,6 +270,7 @@ ptn = tab([str(i) for i in range(1, 17)], 440, "Ptn", "DB-01 Pattern")
 send_pc = button("SEND", 700, "SendPC", "Send Pattern Change", mappable=True)
 autopc = toggle("AUTO", 200, "AutoPC", "Auto Pattern Change", 0)
 tlink = toggle("BPM", 320, "TempoLink", "Tempo Link", 1)
+nlink = toggle("LINK", 380, "NoteLink", "Note Link", 1)   # notes the DB-01 plays itself land in the pattern
 panic = button("PANIC", 760, "Panic", "All Notes Off", mappable=True)
 resync_btn = button("RESYNC", 820, "Resync", "Resync", mappable=True)   # the panel's RESYNC (it needs Live's song time)
 mod = dial(20, "Mod", "Mod Wheel", 0, 127, 0, ptype=0, unit=1)   # float: automation reaches CC33's 14 bits
@@ -277,7 +278,7 @@ bend = dial(80, "Bend", "Pitch Bend", -8192, 8191, 0)
 
 # ================================================================== wiring: parameters -> node (+ echo to the panel)
 CACHED = [(slot, "slot"), (page, "page"), (follow, "follow"), (seq, "seq"), (transpose, "transpose"), (chan, "chan"),
-          (bank, "bank"), (ptn, "ptn"), (autopc, "autopc"), (tlink, "tlink"), (mod, "mod"), (bend, "bend")]
+          (bank, "bank"), (ptn, "ptn"), (autopc, "autopc"), (tlink, "tlink"), (nlink, "nlink"), (mod, "mod"), (bend, "bend")]
 EDITORS = [(note, "note"), (gate, "gate"), (length, "len")]
 resync = newobj("t " + " ".join(["b"] * (len(CACHED) + 1)), 1000, 120, 1, len(CACHED) + 1, ["bang"] * (len(CACHED) + 1), w=260)
 line(router, resync, OUT["resync"])

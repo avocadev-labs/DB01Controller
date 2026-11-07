@@ -397,6 +397,8 @@ test('SYNC keys: BPM link off makes the readout inert; RUN = sequencer; RESYNC n
         return [(h.x + 3) * d.ctx.geom.scale + d.ctx.geom.ox, (h.y + 3) * d.ctx.geom.scale + d.ctx.geom.oy]; };
     click(d, keyAt('tlink'));
     assert.deepEqual(sent(d).pop(), ['tlink', 0]);
+    click(d, keyAt('nlink'));
+    assert.deepEqual(sent(d).pop(), ['nlink', 0]);
     d.msg('param', 'tlink', 0);
     d.live.notify('tempo', 120);
     d.ctx.onwheel(497, 45, 0, 1, 0, 0, 0, 0, 0);

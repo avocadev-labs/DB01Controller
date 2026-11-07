@@ -13,6 +13,7 @@ module.exports = Object.freeze({
     TIE_GATE: 100,                      // like the DB-01 panel: 100 % merges into the next step
     TIE_OVERLAP: 0.05,                  // fraction of a step a tied note overlaps the next one (legato)
     VELOCITY: 100,                      // firmware 1.10 only tests velocity for 0 (note off); the value is not used
+    HW_VELOCITY: 127,                   // the DB-01's own note-ons (its OUT); ours echo back through THRU at VELOCITY
     // DB-01 internal patterns, firmware 1.07+: Bank Select CC0 (MSB) + CC32 (LSB) then Program Change.
     BANKS: 8,
     PATTERNS_PER_BANK: 16,

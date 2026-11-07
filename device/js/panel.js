@@ -44,6 +44,7 @@ var RULES = [264, 916, 1128];   // printed section rules: status | panel | DB-01
 var STRIP_X = 1136;         // the shared SYNC/transport strip along the right edge (same on every Avocado device)
 var STRIP_W = 116;
 var SYNC_H = 18;            // SYNC keys
+var LINK_H = 15;            // NOTE LINK key (notes the DB-01 plays itself land in the pattern)
 var PERF_W = 40;            // PERF key (opens the floating performance window), beside RESYNC
 var BANK_X = 926;           // bank A–H buttons under the DB-01 PATTERN display
 var BANK_Y = 62;
@@ -81,7 +82,7 @@ var C = {
 var state = {
     ready: false, tempo: 120, mode: "", cells: [], meta: {page: 0, length: 16, sel: -1, pos: -1, first: 0},
     params: {slot: 0, page: 0, follow: 1, seq: 1, transpose: 0, chan: 1, bank: 0, ptn: 0, autopc: 0, mod: 0,
-        bend: 0, note: 48, gate: 50, len: 16, tlink: 1},
+        bend: 0, note: 48, gate: 50, len: 16, tlink: 1, nlink: 1},
     realignAt: null, shiftHeld: false, kbBase: KEYBOARD_BASE, held: [], typed: {},
     rows: ["", "", "", ""], dots: [C.faint, C.faint, C.faint, C.faint], warn: "", info: "",
     outAt: -1e9, inAt: -1e9, pressAt: {}, display: {text: "", kind: "", at: -1e9},
@@ -965,7 +966,7 @@ function drawStrip(t) {
     var x = STRIP_X, w = STRIP_W, p = state.params;
     if (shellPass) {
         text("BPM", x + w, 29, 6.5, C.dim, "right");
-        text("BAR.BEAT", x, 102, 6.5, C.dim, "left");
+        text("BAR.BEAT", x, 114, 6.5, C.dim, "left");
         return;
     }
     var l = lamps(transport);
@@ -979,8 +980,9 @@ function drawStrip(t) {
     rectKey("realign", x, 60, w - PERF_W - 4, SYNC_H, state.realignAt !== null ? "NEXT BAR" : "RESYNC",
         state.realignAt !== null, C.amber, t);
     rectKey("perf", x + w - PERF_W, 60, PERF_W, SYNC_H, "PERF", false, C.amber, t);
-    text(songPosition(), x + w, 103, 16, transport.playing ? C.red : C.legend, "right", "Menlo Bold");
-    drawUnitState(unitState(transport, t), x, 112, w, 22);
+    rectKey("nlink", x, 82, w, LINK_H, "NOTE LINK", p.nlink, C.green, t);
+    text(songPosition(), x + w, 115, 16, transport.playing ? C.red : C.legend, "right", "Menlo Bold");
+    drawUnitState(unitState(transport, t), x, 124, w, 22);
 }
 
 /** The DB-01's state word as a pill in the shared colour language; hollow when only assumed. */
@@ -1235,7 +1237,7 @@ function onclick(x, y, button, cmd, shift, capslock, option, ctrl) {
         outlet(1, "open");
     } else if (h.id === "bankbtn") {
         send("bank", h.arg);
-    } else if (h.id === "seq" || h.id === "follow") {
+    } else if (h.id === "seq" || h.id === "follow" || h.id === "nlink") {
         send(h.id, state.params[h.id] ? 0 : 1);
     } else if (h.id === "bar") {
         send("page", h.arg);

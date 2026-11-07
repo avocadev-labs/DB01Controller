@@ -30,6 +30,8 @@ function updateStep(p, i, change) {
 
 const toggle = (p, i) => (isIndex(i) ? updateStep(p, i, { on: !p.steps[i].on }) : p);
 const setNote = (p, i, note) => updateStep(p, i, { note: clamp(note, 0, 127) });
+/** Writes a note heard from the DB-01 into a step: the step turns on and takes the note; its gate is kept. */
+const placeNote = (p, i, note) => updateStep(p, i, { on: true, note: clamp(note, 0, 127) });
 const setGate = (p, i, gate) => updateStep(p, i, { gate: clamp(gate, C.MIN_GATE, C.TIE_GATE) });
 const setLength = (p, n) => Object.assign({}, p, { length: clamp(n, 1, C.MAX_STEPS) });
 const clear = (p) => Object.assign(empty(), { length: p.length });
@@ -77,4 +79,4 @@ function playEvents(p, transpose) {
     return events;
 }
 
-module.exports = { empty, toggle, setNote, setGate, setLength, clear, rotate, shiftOctave, playEvents, isIndex };
+module.exports = { empty, toggle, setNote, placeNote, setGate, setLength, clear, rotate, shiftOctave, playEvents, isIndex };

@@ -195,3 +195,25 @@ test('realign: DB-01 pattern change, then Stop+Start while running or Stop alone
     r.c.handle('realign', 0); r.runTimers();
     assert.deepEqual(r.sent().pop().slice(-1), [0xFC]);
 });
+
+test('NOTE LINK: the DB-01\'s own notes land in the pattern, echoes of ours do not', () => {
+    const r = rig();
+    r.arm();
+    r.c.handle('transpose', 2);
+    r.c.handle('select', 5);
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 50, 127] });
+    assert.deepEqual(r.c.state.slots[0].steps[5], { on: true, note: 48, gate: C.DEFAULT_GATE }, 'stopped: selected step, untransposed');
+    r.c.handle('pos', 9);
+    r.c.helperLine({ type: 'midi', bytes: [0x91, 60, 127] });
+    assert.equal(r.c.state.slots[0].steps[9].on, true, 'running: the sounding step');
+    assert.equal(r.c.state.slots[0].steps[9].note, 58);
+    assert.equal(r.c.state.sel, 5, 'the selection stays where the user put it');
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 36, C.VELOCITY] });
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 36, 0] });
+    r.c.helperLine({ type: 'midi', bytes: [0x80, 36, 0] });
+    assert.equal(r.c.state.slots[0].steps[9].note, 58, 'our echo and note-offs change nothing');
+    r.c.handle('nlink', 0);
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 40, 127] });
+    assert.equal(r.c.state.slots[0].steps[9].note, 58, 'link off');
+    assert.ok(r.take('state').length >= 2, 'captured notes reach the Live Set state');
+});

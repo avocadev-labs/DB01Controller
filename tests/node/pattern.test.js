@@ -61,3 +61,9 @@ test('state codec round-trips and rejects foreign data', () => {
     assert.equal(odd.length, 8);
     assert.deepEqual([odd[0].length, odd[0].steps[0].on, odd[0].steps[0].note, odd[0].steps[0].gate], [64, true, 127, 5]);
 });
+
+test('placeNote turns the step on with the note and keeps its gate', () => {
+    const p = P.placeNote(P.setGate(P.empty(), 2, 80), 2, 130);
+    assert.deepEqual(p.steps[2], { on: true, note: 127, gate: 80 });
+    assert.equal(P.placeNote(p, 64, 50), p, 'invalid index: unchanged');
+});
