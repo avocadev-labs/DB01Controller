@@ -1,0 +1,5 @@
+build/
+device/bin/
+device/DB-01.maxpat
+.DS_Store
+__pycache__/
