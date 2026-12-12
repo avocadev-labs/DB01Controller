@@ -5,7 +5,7 @@ manual and the firmware changelogs say, and what the 1.10 firmware code does (st
 in `~/Documents/Research/db01-firmware-re`). **Nothing below has been tested on the hardware yet.** The last column
 says what the device does with each item.
 
-1.10 (Nov 2023) is the latest firmware on the product page as of 2026-11-02.
+1.10 (news post 2023-12-08) is still the latest firmware as of 2026-11-04.
 
 ## Sources
 
@@ -14,6 +14,7 @@ says what the device does with each item.
   messages… "Bank" selects bank, "Program" selects pattern… 8 banks of 16 patterns").
 - **1.10**: changelog at https://www.ericasynths.lv/news/bassline-db-01-firmware-110/. Adds the MIP setting:
   whether a pattern change received over MIDI switches at once or at the end of the current pattern.
+- **C**: community reports (forums), labelled per row; not official.
 - **FW**: firmware 1.10 MIDI dispatcher, reached from the `.data` initialiser through the callback at RAM
   0x20000340. The callback starts as 0x08012661 and jumps with `b.w 0x08016114`. The byte-level parser is
   `FUN_08017c3a`.
@@ -27,7 +28,7 @@ says what the device does with each item.
 | MOT | Send channel 1–16, or THRU | M |
 | CLK | INT / EXT (4 ppq on CLK IN) / MID (MIDI clock) | M |
 | MCK | MIDI clock out on/off | M |
-| MIP | Pattern change from MIDI: immediate or at pattern end | 1.10 |
+| MIP | "MIDI instant prog change": switch at once, or "after completing the pattern play-through". It is in the second settings menu (hold SHIFT + +1 OCT, press -1 OCT), next to SER CCI CCO MNO PBR DCV DGA. Values and default undocumented. **Cannot be set over MIDI.** | 1.10, C |
 | PBR | Pitch bend range 0–12 semitones | German manual (Erica-hosted) |
 
 ## Received
@@ -41,8 +42,8 @@ says what the device does with each item.
 | Continue FB | Runs without resetting. Same sync-mode gate | FW | Live transport CONT |
 | Stop FC | Stops. Same sync-mode gate | FW | Live transport ■ |
 | Song Position F2 | Ignored | FW | — |
-| Bank Select CC0 + CC32 | 14-bit bank, applied by the next Program Change | 1.07, FW | Sends CC0 = 0, CC32 = bank 0–7 (A–H) |
-| Program Change | With the bank selected: pattern 0–15. Acted on only if bank ≤ 15 and program ≤ 15 | 1.07, FW | PTN 1–16 + SEND / AUTO |
+| Bank Select CC0 + CC32 | 14-bit bank, applied by the next Program Change. Erica support (relayed): CC32 0–7 = banks 1–8 (A–H). Working recipe: CC0=0, CC32=bank, PC | 1.07, FW, C | Sends CC0 = 0, CC32 = bank 0–7 (A–H) |
+| Program Change | With the bank selected: pattern 0–15 (displayed 1–16; the 1.07 example counts from 1). Acted on only if bank ≤ 15 and program ≤ 15; PC 16+ ignored (matches Elektron reports). Display flashes "MPC" on receipt | 1.07, FW, C | PTN 1–16 + SEND / AUTO; Companion PC NOW / AT BAR |
 | CC1 / CC33 | Mod wheel MSB/LSB | M, FW | MOD dial: CC1 then CC33, 14-bit (fractional automation lands between CC1 steps) |
 | CC123 | All Notes Off: clears the held-note stack | FW | PANIC (with bend re-centred) |
 | Any other CC | **Not handled**: the dispatcher compares only 0, 1, 32, 33, 123 | FW | **None sent.** No Cutoff/Resonance/Drive/FM CCs exist |
@@ -63,6 +64,24 @@ Per the manual, the OUT sends clock, notes and glide. The firmware sends:
 
 No CC, PC or SysEx transmission was found; that search was not exhaustive. The device shows whatever arrives on the
 interface's MIDI IN in its RETURN row. It cannot tell the DB-01's OUT from a THRU echo or another cable.
+
+## Pattern-change timing and other sequencers (community, C)
+
+Sources: elektronauts threads 158396, 164728, 103966; mpc-forums p=1892543; gearspace 1446172 (search snippets only).
+
+- A PC must arrive **before** the DB-01's pattern restarts, ideally ≥ a 16th early; one sent on the loop point
+  switches a loop late. The Companion's PC AT BAR sends one 16th before the next bar for this reason.
+- MIP off: one MPC1000 user saw the switch a full extra loop late. MIP on: step 1 triggered twice and the pattern
+  ran ~a step late; Erica support suspected a firmware bug. Unverified here.
+- Analog Rytm sends PC without Bank Select: only bank A reachable. A4 / Octatrack / Machinedrum send PC 16–31 for
+  bank B with CC0 only: ignored unless a Midihub/RK-002 remaps. Octatrack per-part SBNK/PROG works. Digitone
+  p-locked PC works.
+- Ableton clip Program Change fields count from 1: Bank 1 / Pgm 1 = CC32 0 / PC 0.
+
+## Liveness (tested 2026-11-04)
+
+Idle DB-01 sent nothing in 90 s: no Active Sensing, no reply to a SysEx Identity Request (SysEx is not handled).
+So "DB-01 switched off" cannot be told from "on and idle" over MIDI.
 
 ## Still to verify on the hardware
 
