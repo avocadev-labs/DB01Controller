@@ -19,7 +19,10 @@ keys, and glossy MOD/BEND knobs.
 - **Tempo:** the red display shows Live's BPM and is also its tempo control. Drag it up/down or scroll on it
   (Shift = 10 BPM steps) to set Live's tempo, and a tempo change in Live shows up there. The DB-01 follows through
   Live's MIDI clock (CLK = MID); its own tempo setting is ignored in that mode.
-- **SYNC keys** (top edge): **SYNC BPM** links the tempo readout to Live's tempo (off = the readout only shows it).
+- **SYNC strip** (right edge, the same on every Avocado device): RUN lamp, Live's BPM, the SYNC keys, bar.beat and
+  the DB-01's own state word. Colours: red = playing, green = confirmed by the DB-01 (or SYNC on), amber = sent and
+  waiting (or the DB-01 disagrees), ember = paused, grey = off. A hollow outline means **assumed**: the DB-01 didn't
+  report it. **SYNC BPM** links the tempo readout to Live's tempo (off = the readout only shows it).
   **SYNC RUN** lets this device's sequencer play with Live's transport. **RESYNC** resends the DB-01 pattern and
   restarts the unit from step 1 on Live's next bar line (at once, as a Stop, while Live is stopped). The unit's own
   start/stop still comes from Live's MIDI Sync on its port and CLK = MID, which a device cannot switch.
@@ -48,8 +51,14 @@ keys, and glossy MOD/BEND knobs.
   plays the DB-01 (A W S E D F T G Y H U J K O L P ; '), Z / X or ±1 OCT change octave, and step keys 1–13 are a
   one-octave piano. Notes sound until the key is released. Shift + Enter or Esc leaves it. Typed keys only reach
   the device while it has focus; Live's own computer MIDI keyboard on the armed track also plays the DB-01.
-- **Documented controls:** mod wheel (CC1), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
+- **Documented controls:** mod wheel (CC1 + CC33 LSB, 14-bit: the Mod Wheel parameter is a float, so automation moves
+  between CC1 steps; what the DB-01's mod wheel modulates isn't documented), pitch bend (springs back) and PANIC. There are no Cutoff/Resonance/Drive
   knobs, because the firmware has no CCs for them ([docs/CAPABILITIES.md](docs/CAPABILITIES.md)).
+- **PERF window:** PERF (next to RESYNC) opens a floating, resizable window with big BPM, pattern, bar.beat, the
+  transport, the DB-01's state and 16 step LEDs, for playing from a distance. It closes when the device reloads
+  (press PERF again) and doesn't remember where it was.
+- **Push:** four parameter banks (Transport, Step Edit, Pattern, Mod / Bend). Everything in them is a normal
+  automatable Live parameter, so Macros and automation reach it too.
 - **Status:** the port, the track's MIDI To, the DOREMiDi interface and the return path, with ▼ MIDI IN / ▲ MIDI OUT /
   CLK lights. The arrows are the DB-01's own: ▼ is what this device sends to it, ▲ is what it sends back.
 
@@ -60,7 +69,7 @@ keys, and glossy MOD/BEND knobs.
 | `device/build_device.py` | Generates `DB-01.amxd` (and a `.maxpat` for diffing). **Edit this, never the patcher** |
 | `device/db01_node.js`, `device/lib/` | Node for Max: entry wiring; controller, pattern model, codec, status, MIDI bytes, constants (`config.js`) |
 | `device/db01live.js` | Max `js`: the track's routing and Live's transport through the Live API |
-| `device/js/model.js`, `device/js/panel.js` | The jsui panel: pure rules (7-segment text, transport lamps, DB-01 confirmation, SHIFT layer) and the drawing/input. Built into `device/db01_panel.js` (generated, ASCII) |
+| `device/js/model.js`, `device/js/panel.js`, `device/js/perf.js` | The jsui panel and the PERF window: pure rules (7-segment text, transport lamps, DB-01 confirmation, SHIFT layer) and the drawing/input. Built into `device/db01_panel.js` and `device/db01_perf.js` (generated, ASCII) |
 | `helper/Sources/` | `db01-monitor`, a read-only Swift CoreMIDI helper (JSON lines on stdout) |
 | `tests/` | Helper unit tests, a listen-only helper smoke test, Node tests, patcher structure tests |
 | `scripts/render_preview.js` | Draws the panel in a few states to `build/preview-*.png` (no Max needed) |
@@ -75,7 +84,7 @@ keys, and glossy MOD/BEND knobs.
 | Build and install into Live's User Library | `./scripts/install.sh` |
 
 The device installs into `User Library/Presets/MIDI Effects/Max MIDI Effect/DB-01/`. The `.amxd` is unfrozen, so
-`db01_node.js`, `db01live.js`, `db01_panel.js`, `lib/` and `bin/db01-monitor` must stay next to it.
+`db01_node.js`, `db01live.js`, `db01_panel.js`, `db01_perf.js`, `lib/` and `bin/db01-monitor` must stay next to it.
 
 ## Setup
 

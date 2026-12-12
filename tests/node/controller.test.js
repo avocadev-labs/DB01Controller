@@ -16,7 +16,8 @@ function rig() {
     const runTimers = () => { const t = timers; timers = []; t.forEach((fn) => fn()); };
     const sent = () => out.filter((m) => m[0] === 'midi').map((m) => m.slice(1));
     const take = (sel) => out.filter((m) => m[0] === sel);
-    return { c, out, runTimers, sent, take };
+    const arm = () => { c.handle('ready'); runTimers(); };
+    return { c, out, runTimers, sent, take, arm };
 }
 
 test('nothing is transmitted while the device loads and restores parameters', () => {
@@ -27,6 +28,17 @@ test('nothing is transmitted while the device loads and restores parameters', ()
     assert.deepEqual(r.sent(), []);
     assert.deepEqual(r.take('live'), [], 'no routing change before arming');
     assert.deepEqual(r.take('resync'), [['resync']], 'asks the patcher for cached parameter values');
+});
+
+test('step editors are Automated parameters: their recall at load never edits the pattern', () => {
+    const r = rig();
+    r.c.handle('ready');
+    r.c.handle('note', 70); r.c.handle('gate', 100); r.c.handle('len', 3);
+    assert.equal(r.c.state.slots[0].steps[0].note, C.DEFAULT_NOTE);
+    assert.equal(r.c.state.slots[0].length, 16);
+    r.runTimers();
+    r.c.handle('note', 70);
+    assert.equal(r.c.state.slots[0].steps[0].note, 70, 'once armed they edit the selected step');
 });
 
 test('after arming: auto routing of an unset track, auto PC, batched bytes', () => {
@@ -53,6 +65,7 @@ test('a track already routed elsewhere is left alone until ROUTE is pressed', ()
 
 test('grid edits rewrite the playback table, grid and Live Set state', () => {
     const r = rig();
+    r.arm();
     r.c.handle('page', 1);
     r.out.length = 0;
     r.c.handle('toggle', 2);                           // step 19 on page 2
@@ -70,6 +83,7 @@ test('grid edits rewrite the playback table, grid and Live Set state', () => {
 
 test('restore loads saved patterns; slots, copy/paste and clear', () => {
     const a = rig();
+    a.arm();
     a.c.handle('toggle', 0); a.c.handle('note', 40);
     const saved = a.take('state').slice(-1)[0][1];
     const b = rig();
@@ -86,6 +100,7 @@ test('restore loads saved patterns; slots, copy/paste and clear', () => {
 
 test('playhead follows pages; stopping Live clears it', () => {
     const r = rig();
+    r.arm();
     r.c.handle('len', 64);
     r.c.handle('pos', 37);
     assert.equal(r.c.state.page, 2);
@@ -179,4 +194,26 @@ test('realign: DB-01 pattern change, then Stop+Start while running or Stop alone
     assert.deepEqual(r.sent().pop(), [0xB0, 0, 0, 0xB0, 32, 1, 0xC0, 3, 0xFC, 0xFA]);
     r.c.handle('realign', 0); r.runTimers();
     assert.deepEqual(r.sent().pop().slice(-1), [0xFC]);
+});
+
+test('NOTE LINK: the DB-01\'s own notes land in the pattern, echoes of ours do not', () => {
+    const r = rig();
+    r.arm();
+    r.c.handle('transpose', 2);
+    r.c.handle('select', 5);
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 50, 127] });
+    assert.deepEqual(r.c.state.slots[0].steps[5], { on: true, note: 48, gate: C.DEFAULT_GATE }, 'stopped: selected step, untransposed');
+    r.c.handle('pos', 9);
+    r.c.helperLine({ type: 'midi', bytes: [0x91, 60, 127] });
+    assert.equal(r.c.state.slots[0].steps[9].on, true, 'running: the sounding step');
+    assert.equal(r.c.state.slots[0].steps[9].note, 58);
+    assert.equal(r.c.state.sel, 5, 'the selection stays where the user put it');
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 36, C.VELOCITY] });
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 36, 0] });
+    r.c.helperLine({ type: 'midi', bytes: [0x80, 36, 0] });
+    assert.equal(r.c.state.slots[0].steps[9].note, 58, 'our echo and note-offs change nothing');
+    r.c.handle('nlink', 0);
+    r.c.helperLine({ type: 'midi', bytes: [0x90, 40, 127] });
+    assert.equal(r.c.state.slots[0].steps[9].note, 58, 'link off');
+    assert.ok(r.take('state').length >= 2, 'captured notes reach the Live Set state');
 });

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dorefraim-dev/AvocadoSync/main/docs/avocado.schema.json",
+  "id": "db01-controller",
+  "name": "DB-01 (Max for Live)",
+  "type": "device",
+  "summary": "Max for Live DB-01 controller.",
+  "repository": "dorefraim-dev/DB01Controller",
+  "platforms": ["macOS"],
+  "architectures": ["arm64"],
+  "tags": ["SYNTH", "HARDWARE COMPANION", "MIDI"],
+  "components": [
+    { "kind": "m4l", "path": "DB-01", "destination": "$ABLETON_USER_LIBRARY/Presets/MIDI Effects/Max MIDI Effect" }
+  ],
+  "build": {
+    "command": "./scripts/build.sh >/dev/null && rm -rf build/DB-01 && mkdir -p build/DB-01/lib build/DB-01/bin && cp device/DB-01.amxd device/db01_node.js device/db01live.js device/db01_panel.js device/db01_perf.js build/DB-01/ && cp device/lib/*.js build/DB-01/lib/ && cp device/bin/db01-monitor build/DB-01/bin/",
+    "products": ["build/DB-01"]
+  }
+}

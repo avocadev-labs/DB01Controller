@@ -44,7 +44,7 @@ says what the device does with each item.
 | Song Position F2 | Ignored | FW | — |
 | Bank Select CC0 + CC32 | 14-bit bank, applied by the next Program Change. Erica support (relayed): CC32 0–7 = banks 1–8 (A–H). Working recipe: CC0=0, CC32=bank, PC | 1.07, FW, C | Sends CC0 = 0, CC32 = bank 0–7 (A–H) |
 | Program Change | With the bank selected: pattern 0–15 (displayed 1–16; the 1.07 example counts from 1). Acted on only if bank ≤ 15 and program ≤ 15; PC 16+ ignored (matches Elektron reports). Display flashes "MPC" on receipt | 1.07, FW, C | PTN 1–16 + SEND / AUTO; Companion PC NOW / AT BAR |
-| CC1 / CC33 | Mod wheel MSB/LSB | M, FW | MOD dial (CC1) |
+| CC1 / CC33 | Mod wheel MSB/LSB | M, FW | MOD dial: CC1 then CC33, 14-bit (fractional automation lands between CC1 steps) |
 | CC123 | All Notes Off: clears the held-note stack | FW | PANIC (with bend re-centred) |
 | Any other CC | **Not handled**: the dispatcher compares only 0, 1, 32, 33, 123 | FW | **None sent.** No Cutoff/Resonance/Drive/FM CCs exist |
 | Pitch bend | Stored as a signed 14-bit offset | M, FW | BEND dial |
@@ -57,6 +57,9 @@ Per the manual, the OUT sends clock, notes and glide. The firmware sends:
 - F8 clock, FA, FB and FC; a restart is sent as FC then FA.
 - Note On always at velocity 127, Note Off as 0x80 with velocity 0. Note numbers include the MIDI Note Offset
   setting.
+- NOTE LINK relies on that velocity: a note-on heard on the return path at any velocity but ours (100) is the DB-01's
+  own and is written into the device pattern (sounding step while running, selected step while stopped). Gates are
+  not captured: the OUT sends a note-off only when the note changes.
 - A note-off only when the note changes. So the DB-01's own legato reaches its OUT as overlapping notes (inferred).
 
 No CC, PC or SysEx transmission was found; that search was not exhaustive. The device shows whatever arrives on the

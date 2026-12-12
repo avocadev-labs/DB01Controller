@@ -11,7 +11,11 @@ test('pattern select = CC0 0, CC32 bank, Program Change pattern on the chosen ch
 });
 
 test('mod wheel, pitch bend and panic bytes', () => {
-    assert.deepEqual(midi.modWheel(2, 200), [0xB1, 1, 127]);
+    assert.deepEqual(midi.modWheel(2, 200), [0xB1, 1, 127, 0xB1, 33, 127]);
+    assert.deepEqual(midi.modWheel(1, 0), [0xB0, 1, 0, 0xB0, 33, 0]);
+    for (let v = 0; v <= 127; v++) assert.equal(midi.modWheel(1, v)[2], v, 'a whole value keeps CC1 = value');
+    assert.deepEqual(midi.modWheel(1, 63.25).slice(2, 3).concat(midi.modWheel(1, 63.25)[5] > 0), [63, true],
+        'a fraction lands between CC1 steps through CC33');
     assert.deepEqual(midi.pitchBend(1, 0), [0xE0, 0x00, 0x40]);
     assert.deepEqual(midi.pitchBend(1, -8192), [0xE0, 0, 0]);
     assert.deepEqual(midi.pitchBend(1, 8191), [0xE0, 0x7F, 0x7F]);

@@ -44,3 +44,28 @@
   facts (node `link`, ignored when older than 5 s or when an External Instrument bypasses Identity) with the DB-01's
   interface offline = "NO DOREMiDi"; no "DB-01" port but a SYNTRX II / D-THING one = "CABLE ON …" (Identity's ports
   outlive the cable, so a peer port next to a DB-01 port proves nothing). Anything else, or nothing known, = connected.
+- **Redraw on change only.** The panel used to repaint everything 30 times a second. Now every message that changes
+  what is drawn calls `invalidate()` (repaint + rebuild the hit rects), and the 33 ms task only polls Live's song
+  time and repaints when a time-driven thing changes (`frameKey`: blink phase, bar.beat, display/LED timeouts, the
+  link check) or while a short animation runs (pending pulse, key press, LED fade). With nothing moving it slows to
+  250 ms and paints nothing. The never-changing layer (case, wordmarks, printed legends, triggers, knob scales) is
+  drawn once into an offscreen image at 2x (sharp on Retina) and blitted; it is redrawn only when the box is scaled.
+- **Readability floor, 1260 px.** No text is drawn under 8.5 px (`MIN_TEXT_PX`): a label that doesn't fit shrinks
+  to that floor and is then cut with "…" (`fitLabel`). State words are 12 px or more, keys 16 px tall or more, lamps
+  r ≥ 3.5. On the SHIFT layer the note names give way to the legends, two-word legends on two lines, so none is cut
+  there. The extra 130 px over the old 1130 hold the shared SYNC/transport strip, not more controls.
+- **Push banks; key controls Automated.** The patcher's `parameters.parameterbanks` (what Max's Parameter Banks
+  window writes, by parameter long name) gives Push four banks of eight: Transport (Play, Stop, Continue, SYNC RUN,
+  SYNC BPM, Resync, Mod, Bend), Step Edit (Note, Gate, Page, Follow, Length, Transpose, Rotate ◂ ▸), Pattern (Slot,
+  Copy, Paste, Clear, DB-01 Bank/Pattern, Send/Auto PC) and Mod / Bend. Every parameter in them is Automated and
+  Stored; only MIDI Channel and ROUTE stay stored-only. RESYNC became a parameter (`Resync`) that presses the panel's
+  key. The step editors are Automated too, so node ignores note/gate/len until armed: Live's recall at load must not
+  edit the selected step. Not verified on a Push yet.
+- **PERF window = a subpatcher, not a file.** PERF (in the SYNC strip) sends "open" to a `[pcontrol]` on the
+  device's own `[p perf]`: a jsui (`db01_perf.js` = model.js + perf.js) with big BPM, pattern, bar.beat, Live's
+  transport, the DB-01's state word and 16 step LEDs. Being part of the device, it needs no send/receive names
+  (several instances never cross), and the panel's outlet 1 feeds it the changed fields all the time, so it is
+  current the moment it opens. `window flags float` is sent to its `[thispatcher]` at load, before it can open, so
+  it floats over Live and doesn't pull Live out of full screen; the jsui fits itself to the window every 500 ms.
+  Limits (not yet tried in Live): it closes when the device reloads or is deleted (press PERF again), its position
+  and size aren't saved, it only draws while open, and freezing the device is untested.
